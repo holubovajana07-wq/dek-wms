@@ -96,7 +96,7 @@
 
 <script src="konfigurace.js"></script>
 <script>
-const VERZE = '2.6';
+const VERZE = '2.7';
 
 let stav = {
   url: (typeof ROTACE_URL !== 'undefined' && ROTACE_URL) ? ROTACE_URL : '',
@@ -248,17 +248,36 @@ function obrazovkaNastaveni(zprava){
 
 // ---------- přihlášení: sklad → jméno → PIN ----------
 
-function obrazovkaSklad(zprava){
+// Sklady se načítají ze serveru, ne z této stránky. Když přibude další,
+// stačí ho přidat v robotovi a čtečky ho uvidí bez nové verze aplikace.
+async function obrazovkaSklad(zprava){
   hlavicka('Vyber sklad');
+  document.getElementById('obsah').innerHTML = '<div class="prazdno">Načítám sklady…</div>';
 
-  document.getElementById('obsah').innerHTML =
-    (zprava ? pruh('chyba', zprava) : '') +
-    '<div class="karta">' +
-      '<button class="sklad-volba" data-kod="S096">S096 — CS2 Úžice</button>' +
-      '<button class="sklad-volba" data-kod="S093">S093 — CS1 Prostějov</button>' +
-    '</div>' +
+  if(!stav.url){ obrazovkaNastaveni(); return; }
+
+  let sklady = [];
+  try{
+    const data = await zavolej('sklady', {});
+    sklady = data.sklady || [];
+  }catch(err){
+    document.getElementById('obsah').innerHTML =
+      pruh('chyba', err.message) +
+      '<button class="vedlejsi" onclick="obrazovkaSklad()">Zkusit znovu</button>' +
+      '<button class="vedlejsi" onclick="obrazovkaNastaveni()">Nastavení</button>';
+    return;
+  }
+
+  let html = (zprava ? pruh('chyba', zprava) : '') + '<div class="karta">';
+  sklady.forEach(function(s){
+    html += '<button class="sklad-volba" data-kod="'+h(s.kod)+'">' +
+            h(s.kod) + ' — ' + h(s.nazev) + '</button>';
+  });
+  html += '</div>' +
     '<button class="vedlejsi" onclick="obrazovkaNastaveni()">Nastavení</button>' +
     '<div class="prazdno">verze ' + VERZE + '</div>';
+
+  document.getElementById('obsah').innerHTML = html;
 
   document.querySelectorAll('.sklad-volba').forEach(function(tlacitko){
     tlacitko.addEventListener('click', function(){

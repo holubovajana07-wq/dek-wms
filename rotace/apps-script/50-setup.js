@@ -90,8 +90,9 @@ function naplnZkusebniZasobu() {
 
   ZKUSEBNI_STROJE.forEach(([psk, nazev, stroje]) => {
     stroje.forEach((stroj, index) => {
-      // Většina na CS2 Úžice, každý čtvrtý kus na CS1 Prostějov.
-      const sklad = (poradi % 4 === 3) ? 'S093' : 'S096';
+      // Rozprostřeme kusy po všech skladech rotace, ať jde zkoušet každý.
+      const kody = Object.keys(SKLADY);
+      const sklad = kody[poradi % kody.length];
       radky.push([
         stroj, psk, nazev, sklad,
         ZKUSEBNI_LOKACE[poradi % ZKUSEBNI_LOKACE.length],
@@ -257,8 +258,27 @@ function testEmailPsp() {
   return zpravy.join('\n');
 }
 
-/** Projde rozebrání vzorového požadavku, aniž by se sáhlo na helpdesk. */
+/**
+ * Projde rozebrání vzorového požadavku, aniž by se sáhlo na helpdesk.
+ * Zkouší obě podoby hlavičky – s číslem verze i bez něj.
+ */
 function testRozebrani() {
+  ['### POZADAVEK ROTACE v1', '### POZADAVEK ROTACE', '###  pozadavek rotace  v2']
+    .forEach(hlavicka => {
+      const pole = rozeberPozadavek_(
+        'Dobrý den,\n\n' + hlavicka + '\n' +
+        'ID pozadavku: EXR-26-000902\nAkce: NOVY\nSklad: S096\nPobocka: P350\n' +
+        'ID stroje: 4XAB\nPSK: PSK0227\nNakladka: 2026-12-08 11:00\n' +
+        BLOK_KONEC);
+      Logger.log('Hlavička "' + hlavicka + '" → ' +
+        (pole ? 'rozebráno, verze ' + pole['_verze'] + ', kontrola: ' +
+          (zkontrolujPozadavek_(pole) || 'v pořádku') : '❌ NEPOZNÁNO'));
+    });
+
+  testRozebraniPodrobne_();
+}
+
+function testRozebraniPodrobne_() {
   const vzorek =
     'Dobrý den,\n\n' +
     BLOK_START + '\n' +

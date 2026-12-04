@@ -11,15 +11,25 @@ const SL = {   // sloupce listu ROTACE (1 = A)
 };
 const SL_POCET = 18;
 
-/** Rozebere blok klíč: hodnota z těla požadavku. */
+/**
+ * Rozebere blok klíč: hodnota z těla požadavku.
+ *
+ * Hlavičku bereme shovívavě: `### POZADAVEK ROTACE`, s číslem verze i bez něj,
+ * s mezerami navíc, velkými i malými písmeny. Aplikace půjčovny posílá verzi
+ * bez `v1` a kvůli jedinému chybějícímu znaku by nemělo padat nic –
+ * na vstupu je lepší být vstřícný, než mít pravdu.
+ */
+const BLOK_HLAVICKA = /^[ \t]*#{2,}[ \t]*POZADAVEK[ \t]+ROTACE(?:[ \t]+v(\d+))?[ \t]*$/im;
+
 function rozeberPozadavek_(telo) {
   const text = String(telo || '');
 
-  const zacatek = text.indexOf(BLOK_START);
-  if (zacatek === -1) return null;
+  const hlavicka = text.match(BLOK_HLAVICKA);
+  if (!hlavicka) return null;
 
+  const zacatek = hlavicka.index;
   const konec = text.indexOf(BLOK_KONEC, zacatek);
-  const blok = text.slice(zacatek + BLOK_START.length, konec === -1 ? undefined : konec);
+  const blok = text.slice(zacatek + hlavicka[0].length, konec === -1 ? undefined : konec);
 
   const pole = {};
   blok.split('\n').forEach(radek => {
@@ -27,6 +37,7 @@ function rozeberPozadavek_(telo) {
     if (shoda) pole[shoda[1].trim().toLowerCase()] = shoda[2].trim();
   });
 
+  pole['_verze'] = hlavicka[1] || '(bez čísla)';
   return pole;
 }
 
@@ -38,7 +49,10 @@ function zkontrolujPozadavek_(pole) {
   if (chybi.length) return 'Chybí povinné údaje: ' + chybi.join(', ');
 
   const sklad = String(pole['sklad']).toUpperCase();
-  if (!SKLADY[sklad]) return 'Neznámý sklad: ' + pole['sklad'] + ' (čekáme S096 nebo S093)';
+  if (!SKLADY[sklad]) {
+    return 'Neznámý sklad: ' + pole['sklad'] +
+      ' (známe ' + Object.keys(SKLADY).join(', ') + ')';
+  }
 
   const akce = String(pole['akce']).toUpperCase();
   if (['NOVY', 'ZMENA', 'STORNO'].indexOf(akce) === -1) return 'Neznámá akce: ' + pole['akce'];
@@ -116,7 +130,10 @@ function nactiPozadavky() {
 
         if (!pole) {
           chyb++;
-          log_('POŽADAVEK NEROZPOZNÁN', ticketId, 'CHYBA', 'V těle není blok ' + BLOK_START);
+          // Kousek těla do logu – ať se příště nehádá, čím to je.
+          const ukazka = telo.replace(/\s+/g, ' ').trim().slice(0, 120);
+          log_('POŽADAVEK NEROZPOZNÁN', ticketId, 'CHYBA',
+            'Nenašel jsem hlavičku "### POZADAVEK ROTACE". Začátek těla: ' + ukazka);
           return;
         }
 

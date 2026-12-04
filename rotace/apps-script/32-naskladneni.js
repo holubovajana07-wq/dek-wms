@@ -13,9 +13,8 @@
 // na CS1 Prostějov, naskladnění se tam samo nenačte.
 
 // Kódy, které bereme jako „centrální sklad" v cílovém poli dokladu.
-// OVĚŘIT u Jany: patří sem i S095 (CS1 Úžice)? V zadání rotace byly
-// sklady S096 a S093, v pozdější zprávě padlo S093 a S095.
-const KODY_SKLADU_CS = ['S096', 'S093'];
+// Drží se skladů rotace, ať se to nerozchází na dvou místech.
+const KODY_SKLADU_CS = Object.keys(SKLADY);
 
 const LIST_POHYBY = 'POHYBY';
 

@@ -15,8 +15,8 @@ const RT_BASE_URL = 'https://helpdesk.dek.cz';
 const RT_FRONTA_VSTUP = 'Centralni sklad 1 - Uzice S095';
 
 // Fronta, kam robot požadavek přehodí, aby nezacláněl v hlavní frontě.
-// Dokud neexistuje, přesun se neprovede a jen se zapíše do logu.
-const RT_FRONTA_ROTACE = 'Rotace stroju CS';
+// Založena správcem helpdesku 4. 12. 2026 – název musí sedět PŘESNĚ.
+const RT_FRONTA_ROTACE = 'Rotace stroju pujcovny na CS';
 
 // Předmět, podle kterého robot pozná svoje ticketky.
 const PREDMET_KLIC = 'ROTACE';
@@ -42,7 +42,14 @@ const STAV_UZAVRENO = 'uzavřeno';
 const STAV_ZRUSENO = 'zrušeno';
 const STAV_NESPLNENO = 'nesplněno';
 
-const SKLADY = { S096: 'CS2 Úžice', S093: 'CS1 Prostějov' };
+// Sklady, ze kterých se stroje vydávají. Přidáno S095 (4. 12. 2026) –
+// požadavky z aplikace půjčovny na něj reálně chodí.
+// Pozor: přidat sklad sem nestačí, viz 20_projekty/chytra-rotace/STAV.md.
+const SKLADY = {
+  S096: 'CS2 Úžice',
+  S095: 'CS1 Úžice',
+  S093: 'CS1 Prostějov'
+};
 
 function vlastnost_(klic) {
   return PropertiesService.getScriptProperties().getProperty(klic) || '';
