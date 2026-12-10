@@ -96,7 +96,7 @@
 
 <script src="konfigurace.js"></script>
 <script>
-const VERZE = '2.7';
+const VERZE = '2.8';
 
 let stav = {
   url: (typeof ROTACE_URL !== 'undefined' && ROTACE_URL) ? ROTACE_URL : '',
@@ -574,24 +574,13 @@ function otevriPolozku(index, zDoteku){
   const pole = document.getElementById('poleSken');
   if(zDoteku) pole.focus();
 
-  // dotek kamkoliv vrátí zaměření, ať má sken kam spadnout
-  document.getElementById('obsah').addEventListener('touchstart', function(){
-    if(document.activeElement !== pole) pole.focus();
-  });
-
-  let budik = null;
-  let delka = 0;
-  pole.addEventListener('input', function(){
-    clearTimeout(budik);
-    const pribylo = pole.value.length - delka;
-    delka = pole.value.length;
-    // rychlý přírůstek = čtečka, ne člověk → odešli sám
-    if(pribylo > 1 || pole.value.length >= 4){
-      budik = setTimeout(odesliSken, 250);
-    }
-  });
+  // ⚠ Sken sem jen NAPÍŠE ID stroje. Neodesílá se sám a Enter z čtečky
+  // se spolkne. Výdej je nevratný – zapíše čas, odepíše stroj ze zásoby
+  // a pošle SO e-mail – takže ho vždy potvrzuje skladník tlačítkem.
+  // Do 10. 12. 2026 se odesílal sám po 250 ms a stroj se naložil,
+  // aniž to kdokoli potvrdil.
   pole.addEventListener('keydown', function(e){
-    if(e.key === 'Enter'){ e.preventDefault(); clearTimeout(budik); odesliSken(); }
+    if(e.key === 'Enter'){ e.preventDefault(); }
   });
 
   document.getElementById('tlacitkoPotvrd').addEventListener('click', odesliSken);
@@ -701,6 +690,15 @@ function nelzeVydat(){
     });
   });
 }
+
+// Dotek kamkoliv vrátí zaměření do skenovacího pole, ať má sken kam spadnout.
+// Navěšeno JEDNOU – #obsah se nepřekresluje, jen se mu mění obsah, takže
+// posluchač navěšený při každém otevření obrazovky by se hromadil a držel
+// odkazy na pole, která už na stránce nejsou.
+document.getElementById('obsah').addEventListener('touchstart', function(){
+  const pole = document.getElementById('poleSken');
+  if(pole && document.activeElement !== pole) pole.focus();
+});
 
 // ---------- start ----------
 nactiUlozene();

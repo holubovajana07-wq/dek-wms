@@ -193,6 +193,19 @@ Pět chybných PINů = pauza 5 minut.
 PIN se do čtečky nikdy neposílá – ověřuje se na serveru a zpátky jde jen
 podepsaný klíč, ve kterém je jméno, sklad a platnost.
 
+### Výdej vždy potvrzuje skladník
+
+Sken stroje jen **napíše ID do pole**. Neodešle se sám a Enter z čtečky se
+spolkne — naložení se potvrdí až tlačítkem **Potvrdit naložení**.
+
+Je to schválně: výdej je nevratný. Zapíše čas, odepíše stroj ze skladové
+zásoby a pošle SO e-mail, že má vystavit PSP. Jeden dotek navíc je levnější
+než rozbitá zásoba.
+
+> Do 10. 12. 2026 se sken odesílal sám po 250 ms. Stroj se tím naložil,
+> aniž to kdokoli potvrdil — a stejně se chovalo i ručně napsané ID
+> od čtvrtého znaku.
+
 ### Seznam se obnovuje sám
 
 Skladník nemusí na nic klikat. Na obrazovce se seznamem se **každých 30 vteřin**
