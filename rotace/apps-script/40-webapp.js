@@ -13,7 +13,7 @@ function doGet(e) {
       // Verzi zvyšovat při každé změně backendu – podle ní se pozná,
       // jestli je nasazená aktuální verze, nebo běží stará.
       case 'ping':
-        return json_({ ok: true, verze: '2.7', cas: new Date() });
+        return json_({ ok: true, verze: '2.9', cas: new Date() });
       case 'sklady':
         return json_({ ok: true, sklady: Object.keys(SKLADY).map(k => ({ kod: k, nazev: SKLADY[k] })) });
       case 'uzivatele':
@@ -28,7 +28,7 @@ function doGet(e) {
 
     switch (p.action) {
       case 'seznam': return json_(apiSeznam_(kdo));
-      case 'skupina': return json_(apiSkupina_(p.psk, kdo));
+      case 'skupina': return json_(apiSkupina_(p.psk, kdo, p.krome));
       case 'vydej': return json_(apiVydej_(p.id, p.stroj, kdo));
       case 'nesplneno': return json_(apiNesplneno_(p.id, p.duvod, kdo));
       default: return json_({ ok: false, chyba: 'Neznámá akce: ' + (p.action || '') });
@@ -100,15 +100,24 @@ function apiSeznam_(kdo) {
   return { ok: true, polozky: polozky, bezne: bezne, kdo: kdo };
 }
 
-/** Náhradní kusy ze stejné skupiny – vždy jen z vlastního skladu. */
-function apiSkupina_(psk, kdo) {
+/**
+ * Náhradní kusy ze stejné skupiny – vždy jen z vlastního skladu.
+ *
+ * `krome` = stroj z požadavku. Ten se z nabídky vyřadí: nabízet jako náhradu
+ * tentýž kus, který skladník právě nemůže vydat, nedává smysl a vypadá to
+ * jako chyba. Prázdný výsledek tedy opravdu znamená, že ve skupině nic jiného
+ * na skladě není.
+ */
+function apiSkupina_(psk, kdo, krome) {
   if (!psk) throw new Error('Chybí PSK.');
+
+  const vyradit = String(krome || '').toUpperCase().trim();
 
   return {
     ok: true,
-    stroje: zasobaSkupina_(psk, kdo.sklad).map(s => ({
-      stroj: s.stroj, nazev: s.nazev, lokace: s.lokace
-    }))
+    stroje: zasobaSkupina_(psk, kdo.sklad)
+      .filter(s => s.stroj !== vyradit)
+      .map(s => ({ stroj: s.stroj, nazev: s.nazev, lokace: s.lokace }))
   };
 }
 

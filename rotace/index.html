@@ -96,7 +96,7 @@
 
 <script src="konfigurace.js"></script>
 <script>
-const VERZE = '2.8';
+const VERZE = '2.9';
 
 let stav = {
   url: (typeof ROTACE_URL !== 'undefined' && ROTACE_URL) ? ROTACE_URL : '',
@@ -626,12 +626,16 @@ async function ukazSkupinu(){
   document.getElementById('obsah').innerHTML = '<div class="prazdno">Načítám zásobu…</div>';
 
   try{
-    const data = await zavolej('skupina', { psk: p.psk });
-    let html = pruh('pozor', 'Vyber jiný kus ze skupiny ' + p.psk + '. Pobočce se změna oznámí.');
+    // krome = stroj z požadavku; nabízet ho jako náhradu sebe sama nedává smysl
+    const data = await zavolej('skupina', { psk: p.psk, krome: p.stroj });
+    let html = '';
 
     if(!data.stroje.length){
-      html += '<div class="prazdno">Ze stejné skupiny nic na skladě neleží.</div>';
+      html += pruh('chyba',
+        'Skladová zásoba tohoto stroje je vyčerpána – řeš ihned se specialistou ' +
+        'odbytu nebo logistikem.');
     }else{
+      html += pruh('pozor', 'Vyber jiný kus ze skupiny ' + p.psk + '. Pobočce se změna oznámí.');
       data.stroje.forEach(function(s){
         html +=
           '<div class="karta nahrada" data-stroj="'+h(s.stroj)+'">' +
