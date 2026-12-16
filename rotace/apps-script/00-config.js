@@ -65,6 +65,31 @@ const SKLADY = {
   S093: 'CS1 Prostějov'
 };
 
+// Verze backendu. JEDINÉ místo, kde je napsaná – `ping` ji jen vrací.
+// Čtečka má svoje číslo v index.html (nasazuje se zvlášť, přes GitHub
+// Pages) a v ozubeném kolečku se obě porovnají. Stará čtečka proti novému
+// robotovi je zrada, kterou nikdo nepozná, dokud něco neselže.
+const VERZE_BACKENDU = '3.7';
+
+/**
+ * Práce, při které si dva skladníci nesmí vlézt do zelí.
+ *
+ * ⚠ NEVNOŘOVAT. Zámek drží vždycky jen ta funkce, kterou volá webová
+ * aplikace; vnitřní funkce ho nemají. Vnořený zámek sice Apps Script
+ * téže exekuci nejspíš vrátí, ale spoléhat se na to nebudeme.
+ */
+function sZamkem_(co) {
+  const zamek = LockService.getScriptLock();
+  if (!zamek.tryLock(15000)) {
+    throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
+  }
+  try {
+    return co();
+  } finally {
+    zamek.releaseLock();
+  }
+}
+
 function vlastnost_(klic) {
   return PropertiesService.getScriptProperties().getProperty(klic) || '';
 }

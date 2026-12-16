@@ -155,6 +155,21 @@ třeba `Není nastavená vlastnost ROTACE_TOKEN` z dávno smazané funkce.
 
 **Nasadit → Spravovat nasazení → ⚙ (tužka) → Verze: Nová → Nasadit.**
 
+### Verze: dvě čísla, která musí sedět
+
+Čtečka a robot se nasazují zvlášť — čtečka přes GitHub Pages, robot přes
+Apps Script. Každý má proto svoje číslo:
+
+| Kde | Co |
+|---|---|
+| `index.html`, konstanta `VERZE` | čtečka |
+| `00-config.js`, konstanta `VERZE_BACKENDU` | robot (`ping` ji jen vrací) |
+
+**Při změně zvedni obě.** V aplikaci pod ozubeným kolečkem jsou obě vidět
+vedle sebe a když se rozejdou, appka to červeně řekne. Stará čtečka proti
+novému robotovi totiž vypadá, že jede, a selže až na první akci, kterou
+server nezná.
+
 Adresa zůstane stejná, v `konfigurace.js` se nic nemění.
 
 ### 5. Vložit adresu do stránky
@@ -465,7 +480,10 @@ o vytištění PSP), `INVENTURA_ZAPIS_DATA` (`NE` vypne zápis do `DATA`).
 Bez e-mailových adres se použije `EMAIL_PSP`.
 
 > Na jeden sklad a druh může běžet **jen jedna** inventura. Druhá se nezahájí,
-> dokud se první neuzavře.
+> dokud se první neuzavře. Hlídá to zámek (`sZamkem_`), ne jen kontrola —
+> mezi „běží už nějaká?" a zápisem nového běhu nesmí nikdo proklouznout.
+> Pod zámkem je i odškrtávání, dopříjem, přeskladnění a uzavření, takže si
+> dva skladníci při současném počítání nepřepíšou řádky.
 
 > ⚠ **Omezení u převozu:** list `DATA` neříká, na **kterém** CS zásilka leží —
 > zná jen odkud a kam jede. Soupis je proto společný pro obě CS a co se

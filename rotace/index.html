@@ -129,7 +129,11 @@
 
 <script src="konfigurace.js"></script>
 <script>
-const VERZE = '3.5';
+// Verze čtečky. Backend má svoje číslo v 00-config.js (VERZE_BACKENDU) –
+// nasazuje se zvlášť, takže se o jedno společné místo dělit nemůžou.
+// V ozubeném kolečku se obě porovnají; stará čtečka proti novému robotovi
+// je zrada, kterou nikdo nepozná, dokud něco neselže.
+const VERZE = '3.7';
 
 let stav = {
   url: (typeof ROTACE_URL !== 'undefined' && ROTACE_URL) ? ROTACE_URL : '',
@@ -2015,17 +2019,32 @@ async function odesliPreskladneni(klic, lokace){
 // pět položek a šestá, kterou skladník použije jednou za směnu, by jen
 // ubrala místo těm, co mačká pořád.
 
-function obrazovkaOzubene(){
+async function obrazovkaOzubene(){
   hlavicka('Nastavení', stav.sklad);
 
+  // Verze čtečky a verze robota se nasazují zvlášť. Když se rozejdou,
+  // appka vypadá, že jede, a selže až na první akci, kterou server nezná.
+  let verzeServeru = '…';
+  try{
+    const data = await zavolej('ping', {});
+    verzeServeru = data.verze || '?';
+  }catch(e){ verzeServeru = 'nedostupný'; }
+
+  const sedi = verzeServeru === VERZE;
+
   document.getElementById('obsah').innerHTML =
+    (sedi ? '' : pruh('chyba',
+      'Čtečka má verzi ' + VERZE + ', robot ' + verzeServeru + '. ' +
+      'Jedno z toho je staré — na čtečce pomůže zavřít a znovu otevřít, ' +
+      'u robota je potřeba nasadit novou verzi.')) +
     '<div class="karta prio">' +
       '<div class="popisek">přihlášen jako</div>' +
       '<div class="velke" style="font-size:22px">'+h(stav.jmeno || '—')+'</div>' +
       '<div class="radek"><span class="popisek">sklad</span><strong>' +
         h(stav.sklad || '—') + (stav.nazevSkladu ? ' · ' + h(stav.nazevSkladu) : '') +
       '</strong></div>' +
-      '<div class="radek"><span class="popisek">verze</span><strong>'+h(VERZE)+'</strong></div>' +
+      '<div class="radek"><span class="popisek">verze čtečky</span><strong>'+h(VERZE)+'</strong></div>' +
+      '<div class="radek"><span class="popisek">verze robota</span><strong>'+h(verzeServeru)+'</strong></div>' +
     '</div>' +
     '<button id="tlacitkoOdhlas">Odhlásit se</button>' +
     '<button class="vedlejsi" onclick="obrazovkaNastaveni()">Změnit adresu serveru</button>' +

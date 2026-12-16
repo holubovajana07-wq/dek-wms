@@ -204,7 +204,18 @@ function invOcekavane_(druh, sklad) {
 // Zahájení a uzavření
 // ------------------------------------------------------------
 
+/**
+ * Zahájení.
+ *
+ * Pod zámkem celé: mezi „běží už nějaká?" a zápisem nového běhu nesmí
+ * nikdo proklouznout, jinak vzniknou dvě inventury téhož skladu a čísla
+ * z nich nebudou dávat smysl ani jedné.
+ */
 function invZahaj_(druh, kdo) {
+  return sZamkem_(() => invZahajJadro_(druh, kdo));
+}
+
+function invZahajJadro_(druh, kdo) {
   if (druh !== INV_DRUH_ZASOBA && druh !== INV_DRUH_PREVOZ) {
     throw new Error('Neznámý druh inventury: ' + druh);
   }
@@ -279,6 +290,10 @@ function invRadkyBehu_(id) {
  * aby v listu nezůstalo nic rozdělaného, a odejde e-mail s výsledkem.
  */
 function invUzavri_(id, kdo) {
+  return sZamkem_(() => invUzavriJadro_(id, kdo));
+}
+
+function invUzavriJadro_(id, kdo) {
   const beh = invNajdiBeh_(id);
   if (!beh) throw new Error('Inventura ' + id + ' neexistuje.');
   if (beh.stav !== INV_BEZI) throw new Error('Inventura ' + id + ' je už uzavřená.');
@@ -370,6 +385,10 @@ function invSeznam_(druh, kdo) {
  * rovnou opraví lokace, aby se příště hledalo tam, kde stroj je.
  */
 function invOznac_(id, klic, lokace, jak, kdo) {
+  return sZamkem_(() => invOznacJadro_(id, klic, lokace, jak, kdo));
+}
+
+function invOznacJadro_(id, klic, lokace, jak, kdo) {
   const beh = invNajdiBeh_(id);
   if (!beh) throw new Error('Inventura ' + id + ' neexistuje.');
   if (beh.stav !== INV_BEZI) throw new Error('Inventura ' + id + ' je už uzavřená.');
@@ -433,6 +452,10 @@ function invPreskladniVZasobe_(klic, lokace, beh, kdo, duvod) {
 
 /** Ruční přeskladnění mimo inventuru – skladník jen přendal stroj. */
 function invPreskladni_(klic, lokace, kdo) {
+  return sZamkem_(() => invPreskladniJadro_(klic, lokace, kdo));
+}
+
+function invPreskladniJadro_(klic, lokace, kdo) {
   const vZasobe = zasobaNajdiKlic_(String(klic || '').toUpperCase().trim());
   if (!vZasobe) throw new Error('Položka ' + klic + ' ve skladové zásobě není.');
   if (vZasobe.sklad !== kdo.sklad) {
@@ -464,6 +487,10 @@ function invPreskladni_(klic, lokace, kdo) {
  *   3. nic z toho → zapíše se holý kód jako „navíc", ať se na to nezapomene
  */
 function invNavic_(id, kod, lokace, kdo) {
+  return sZamkem_(() => invNavicJadro_(id, kod, lokace, kdo));
+}
+
+function invNavicJadro_(id, kod, lokace, kdo) {
   const beh = invNajdiBeh_(id);
   if (!beh) throw new Error('Inventura ' + id + ' neexistuje.');
   if (beh.stav !== INV_BEZI) throw new Error('Inventura ' + id + ' je už uzavřená.');
@@ -479,7 +506,8 @@ function invNavic_(id, kod, lokace, kdo) {
   if (uz && uz.vysledek !== INV_CEKA) {
     throw new Error('Kód ' + hledany + ' už v inventuře je jako „' + uz.vysledek + '".');
   }
-  if (uz) return invOznac_(beh.id, uz.klic, kde, INV_SKEN, kdo);
+  // Jádro, ne invOznac_ – zámek už držíme a nevnořujeme ho.
+  if (uz) return invOznacJadro_(beh.id, uz.klic, kde, INV_SKEN, kdo);
 
   let doklad = null;
   try { doklad = prijemNajdiDoklad_(hledany); } catch (err) { doklad = null; }
@@ -564,19 +592,18 @@ function invZapisPrijemDoData_(psp, idStroje) {
     return 'zápis do DATA vypnutý';
   }
 
-  const s = sloupceDataPrijem_();
-  if (!s) return 'list DATA není';
+  const data = dataHodnoty_();
+  if (!data) return 'list DATA není';
+
+  const s = data.s;
+  const od = data.od;
+  const hodnoty = data.hodnoty;
+  if (!hodnoty.length) return 'list DATA je prázdný';
 
   const hlavicka = s.list.getRange(1, 1, 1, s.sirka).getValues()[0]
     .map(h => String(h || '').trim().toLowerCase());
   const iPrijem = hlavicka.indexOf('wms příjem');
   const sloupec = iPrijem >= 0 ? iPrijem + 1 : DATA_SL.svezenoNaCS;
-
-  const posledni = s.list.getLastRow();
-  if (posledni < 2) return 'list DATA je prázdný';
-
-  const od = Math.max(2, posledni - OKNO_DATA + 1);
-  const hodnoty = s.list.getRange(od, 1, posledni - od + 1, s.sirka).getValues();
 
   const hledanyPsp = String(psp || '').toUpperCase().trim();
   const hledanyStroj = String(idStroje || '').toUpperCase().trim();
@@ -592,8 +619,11 @@ function invZapisPrijemDoData_(psp, idStroje) {
     melo++;
     if (jeVyplneno_(radek[sloupec - 1])) return;   // WMS to už zapsal, nesaháme
     s.list.getRange(od + i, sloupec).setValue(ted);
+    radek[sloupec - 1] = ted;   // ať mezipaměť neukazuje starý stav
     zapsano++;
   });
+
+  if (zapsano) dataZapomen_();
 
   if (!melo) return 'v DATA se řádek nenašel';
   return zapsano ? 'příjem do DATA zapsán (' + zapsano + ' ř.)'
@@ -611,6 +641,10 @@ function invZapisPrijemDoData_(psp, idStroje) {
  * tedy jen pošle e-mail s tím, co je potřeba vytisknout.
  */
 function invChybiDoklad_(id, klic, poznamka, kdo) {
+  return sZamkem_(() => invChybiDokladJadro_(id, klic, poznamka, kdo));
+}
+
+function invChybiDokladJadro_(id, klic, poznamka, kdo) {
   const beh = invNajdiBeh_(id);
   if (!beh) throw new Error('Inventura ' + id + ' neexistuje.');
 

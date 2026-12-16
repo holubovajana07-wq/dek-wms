@@ -23,7 +23,59 @@
  * s WMS listem `2026` nekryje sloupec po sloupci. Když se název nenajde,
  * použije se pozice z DATA_SL jako záloha.
  */
+// ------------------------------------------------------------
+// Čtení listu DATA – jednou za požadavek, ne pokaždé znovu
+// ------------------------------------------------------------
+// DATA je největší list v tabulce: 2 500 řádků × ~31 sloupců = 77 tisíc
+// buněk na jedno čtení. Jeden příjem si ho vyžádal dvakrát (hledání
+// dokladu a pak znovu při zápisu položky), dopříjem v inventuře třikrát.
+// Skladník u rampy to čeká ve vteřinách.
+//
+// Apps Script spustí na každý požadavek vlastní kopii skriptu, takže
+// proměnná žije přesně jeden požadavek – přesně tak dlouho, jak chceme.
+// Jakmile do DATA sami zapíšeme, mezipaměť zahodíme.
+
+let _dataMezipamet = null;
+
+function dataZapomen_() {
+  _dataMezipamet = null;
+}
+
+/**
+ * Posledních OKNO_DATA řádků listu DATA i s popisem sloupců.
+ * Vrací `null`, když list v tabulce není.
+ */
+function dataHodnoty_() {
+  if (_dataMezipamet) return _dataMezipamet;
+
+  const s = sloupceDataPrijem_();
+  if (!s) return null;
+
+  const posledni = s.list.getLastRow();
+  if (posledni < 2) {
+    _dataMezipamet = { s: s, od: 2, hodnoty: [] };
+    return _dataMezipamet;
+  }
+
+  const od = Math.max(2, posledni - OKNO_DATA + 1);
+  _dataMezipamet = {
+    s: s,
+    od: od,
+    hodnoty: s.list.getRange(od, 1, posledni - od + 1, s.sirka).getValues()
+  };
+
+  return _dataMezipamet;
+}
+
+let _sloupceDataMezipamet = null;
+
 function sloupceDataPrijem_() {
+  if (_sloupceDataMezipamet !== null) return _sloupceDataMezipamet;
+  _sloupceDataMezipamet = sloupceDataPrijemCti_();
+  return _sloupceDataMezipamet;
+}
+
+function sloupceDataPrijemCti_() {
   const list = tabulka_().getSheetByName('DATA');
   if (!list) return null;
 
@@ -73,17 +125,15 @@ function klicPolozky_(psp, idStroje, poradi) {
  * tak ID stroje – skladník tím pádem může skenovat, co má zrovna v ruce.
  */
 function prijemNajdiDoklad_(kod) {
-  const s = sloupceDataPrijem_();
-  if (!s) throw new Error('List DATA v tabulce není.');
+  const data = dataHodnoty_();
+  if (!data) throw new Error('List DATA v tabulce není.');
+
+  const s = data.s;
+  const hodnoty = data.hodnoty;
 
   const hledany = String(kod || '').toUpperCase().trim();
   if (!hledany) throw new Error('Chybí kód.');
-
-  const posledni = s.list.getLastRow();
-  if (posledni < 2) return null;
-
-  const od = Math.max(2, posledni - OKNO_DATA + 1);
-  const hodnoty = s.list.getRange(od, 1, posledni - od + 1, s.sirka).getValues();
+  if (!hodnoty.length) return null;
 
   const hod = (radek, pozice) => (pozice > 0 ? String(radek[pozice - 1] || '').trim() : '');
 

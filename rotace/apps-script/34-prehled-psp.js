@@ -62,21 +62,19 @@ function lokaceZPohybu_() {
  * Vrací je seskupená po dokladech, s pobočkou, kam mají jet.
  */
 function pspCekajiciNaVydej_() {
-  const list = tabulka_().getSheetByName('DATA');
-  if (!list) return [];
+  // Stejná mezipaměť jako příjem – DATA se za jeden požadavek čte jednou.
+  const data = dataHodnoty_();
+  if (!data || !data.hodnoty.length) return [];
 
-  const posledni = list.getLastRow();
-  if (posledni < 2) return [];
+  const list = data.s.list;
+  const sirka = data.s.sirka;
+  const hodnoty = data.hodnoty;
 
-  const sirka = list.getLastColumn();
   const hlavicka = list.getRange(1, 1, 1, sirka).getValues()[0]
     .map(h => String(h || '').trim().toLowerCase());
 
   const iPrijem = hlavicka.indexOf('wms příjem');
   const iVydej = hlavicka.indexOf('wms výdej');
-
-  const od = Math.max(2, posledni - OKNO_DATA + 1);
-  const hodnoty = list.getRange(od, 1, posledni - od + 1, sirka).getValues();
 
   const lokace = lokaceZPohybu_();
   const doklady = {};
