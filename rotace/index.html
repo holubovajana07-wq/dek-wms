@@ -28,6 +28,13 @@
   }
   header h1{font-size:18px;margin:0;flex:1;font-weight:700}
   header .sklad{font-size:14px;opacity:.9}
+  /* Ozubené kolečko místo záložky Nastavení. Velké, ať se trefí v rukavici,
+     ale v rohu, aby se o něj skladník nezavadil při práci. */
+  header .ozubene{
+    margin:0;padding:0;width:40px;height:40px;flex:0 0 40px;
+    background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;
+    font-size:22px;line-height:1;cursor:pointer;
+  }
   main{padding:12px;padding-bottom:150px}
   .karta{
     background:#fff;border:1px solid var(--ramecek);border-radius:10px;
@@ -111,6 +118,9 @@
 <header>
   <h1 id="nadpis">Prioritní nakládka</h1>
   <span class="sklad" id="stitekSklad"></span>
+  <!-- Odhlášení nemá vlastní záložku – zabíralo by místo na liště,
+       a skladník ho za směnu použije jednou. -->
+  <button class="ozubene skryty" id="ozubene" title="Nastavení">&#9881;</button>
 </header>
 
 <main id="obsah"></main>
@@ -248,6 +258,8 @@ function hlavicka(nadpis, stitek){
   zastavObnovu();
   document.getElementById('nadpis').textContent = nadpis;
   document.getElementById('stitekSklad').textContent = stitek || '';
+  // Kolečko má smysl jen přihlášenému – nepřihlášený je rovnou v nastavení.
+  document.getElementById('ozubene').classList.toggle('skryty', !prihlasen());
   document.getElementById('spodek').classList.add('skryty');
   // Lišta se schová taky – obrazovky, kam patří, si ji hned zase ukážou.
   // Na přihlašování a v nastavení nemá co dělat.
@@ -652,7 +664,11 @@ async function otevriPolozku(index, zDoteku){
                   (s.vzdy ? ' checked' : '') + '>' +
                 '<span><strong>'+h(s.nazev)+'</strong>' +
                   (s.mnozstvi ? ' × '+h(s.mnozstvi) : '') +
-                  '<br><span class="popisek">'+h(s.typ)+'</span></span>' +
+                  // PP musí být vidět: sedm kotoučů se jmenuje stejně.
+                  '<br><span class="popisek">'+h(s.typ)+
+                    (s.pp ? ' · '+h(s.pp) : '') +
+                    (s.sada ? ' · '+h(s.sada) : '') +
+                  '</span></span>' +
                 '</label>';
             }).join('') +
             '</div>';
@@ -1993,6 +2009,35 @@ async function odesliPreskladneni(klic, lokace){
     document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
   }
 }
+
+// ---------- ozubené kolečko ----------
+// Odhlášení a změna adresy. Záložku to nedostalo schválně: na liště je
+// pět položek a šestá, kterou skladník použije jednou za směnu, by jen
+// ubrala místo těm, co mačká pořád.
+
+function obrazovkaOzubene(){
+  hlavicka('Nastavení', stav.sklad);
+
+  document.getElementById('obsah').innerHTML =
+    '<div class="karta prio">' +
+      '<div class="popisek">přihlášen jako</div>' +
+      '<div class="velke" style="font-size:22px">'+h(stav.jmeno || '—')+'</div>' +
+      '<div class="radek"><span class="popisek">sklad</span><strong>' +
+        h(stav.sklad || '—') + (stav.nazevSkladu ? ' · ' + h(stav.nazevSkladu) : '') +
+      '</strong></div>' +
+      '<div class="radek"><span class="popisek">verze</span><strong>'+h(VERZE)+'</strong></div>' +
+    '</div>' +
+    '<button id="tlacitkoOdhlas">Odhlásit se</button>' +
+    '<button class="vedlejsi" onclick="obrazovkaNastaveni()">Změnit adresu serveru</button>' +
+    '<button class="vedlejsi" id="tlacitkoZpetZNastaveni">Zpět do práce</button>';
+
+  document.getElementById('tlacitkoOdhlas').addEventListener('click', odhlas);
+  document.getElementById('tlacitkoZpetZNastaveni').addEventListener('click', nactiSeznam);
+}
+
+document.getElementById('ozubene').addEventListener('click', function(){
+  if(prihlasen()) obrazovkaOzubene();
+});
 
 // ---------- start ----------
 nactiUlozene();

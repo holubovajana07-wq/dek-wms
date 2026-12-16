@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zkušební štítky – rotace</title>
+<!-- QR se kreslí až v prohlížeči. Z knihovny se stahuje jen kód,
+     žádné ID stroje nikam neodchází. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
+<style>
+  :root{ --cervena:#c0392b; --seda:#555; --ramecek:#bbb; }
+  *{box-sizing:border-box}
+  body{
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    margin:0;padding:18px;background:#f4f4f4;color:#111;
+  }
+  h1{font-size:22px;margin:0 0 4px}
+  .uvod{color:var(--seda);font-size:14px;max-width:760px;margin-bottom:16px}
+  .ovladani{
+    background:#fff;border:1px solid var(--ramecek);border-radius:10px;
+    padding:14px;margin-bottom:18px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;
+  }
+  .ovladani label{font-size:13px;color:var(--seda);display:block}
+  .ovladani input{
+    font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--ramecek);
+    border-radius:8px;width:190px;font-family:ui-monospace,monospace;
+  }
+  button{
+    font:inherit;font-weight:700;padding:10px 18px;border:0;border-radius:8px;
+    background:var(--cervena);color:#fff;cursor:pointer;
+  }
+  .mrizka{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+  .stitek{
+    background:#fff;border:2px solid #333;border-radius:4px;
+    padding:14px;text-align:center;break-inside:avoid;
+  }
+  .stitek .popis{font-size:12px;color:var(--seda);text-transform:uppercase;letter-spacing:1px}
+  .stitek .kod{
+    font-size:30px;font-weight:800;letter-spacing:3px;
+    font-family:ui-monospace,monospace;margin:6px 0;
+  }
+  .stitek .nazev{font-size:13px;color:var(--seda);min-height:32px}
+  .stitek .qr{display:flex;justify-content:center;margin:10px 0 6px}
+  .stitek .qr img,.stitek .qr canvas{display:block}
+  .stitek svg{width:100%;height:40px}
+
+  @media print{
+    body{background:#fff;padding:0}
+    .ovladani,.uvod,h1{display:none}
+    .mrizka{grid-template-columns:repeat(2,1fr);gap:8px}
+  }
+</style>
+</head>
+<body>
+
+<h1>Zkušební štítky – rotace</h1>
+<div class="uvod">
+  Pro zkoušku na <strong>S093 Prostějov</strong>. Každý štítek má <strong>QR
+  i čárový kód</strong> — čtečka Urovo přečte obojí, takže se při testu pozná,
+  jestli náhodou nevázne jeden z formátů. Pod kódem je text, který v něm je;
+  když by sken selhal, dá se do aplikace napsat ručně.
+  <br><br>
+  Vytisknout, nařezat, nalepit na stroj a na regál. Kódy se dají přepsat
+  v polích níž.
+</div>
+
+<div class="ovladani">
+  <div>
+    <label for="stroj">ID stroje</label>
+    <input id="stroj" value="5DA1">
+  </div>
+  <div>
+    <label for="nazevStroje">název</label>
+    <input id="nazevStroje" value="Pila rozbrušovací 300 mm" style="width:260px">
+  </div>
+  <div>
+    <label for="nahrada">náhradní kus</label>
+    <input id="nahrada" value="87MY">
+  </div>
+  <div>
+    <label for="lokace">lokace stroje</label>
+    <input id="lokace" value="P1-A-03">
+  </div>
+  <div>
+    <label for="lokace2">lokace náhrady</label>
+    <input id="lokace2" value="P1-A-04">
+  </div>
+  <button onclick="vykresli()">Překreslit</button>
+  <button onclick="window.print()">Tisk</button>
+</div>
+
+<div class="mrizka" id="obsah"></div>
+
+<script>
+function stitek(popis, kod, nazev){
+  const box = document.createElement('div');
+  box.className = 'stitek';
+
+  const p = document.createElement('div');
+  p.className = 'popis';
+  p.textContent = popis;
+  box.appendChild(p);
+
+  const qr = document.createElement('div');
+  qr.className = 'qr';
+  box.appendChild(qr);
+
+  const k = document.createElement('div');
+  k.className = 'kod';
+  k.textContent = kod;
+  box.appendChild(k);
+
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  box.appendChild(svg);
+
+  const n = document.createElement('div');
+  n.className = 'nazev';
+  n.textContent = nazev || '';
+  box.appendChild(n);
+
+  document.getElementById('obsah').appendChild(box);
+
+  // QR musí vzniknout až v dokumentu, jinak si knihovna nespočítá velikost.
+  new QRCode(qr, {
+    text: kod,
+    width: 150,
+    height: 150,
+    correctLevel: QRCode.CorrectLevel.M
+  });
+
+  JsBarcode(svg, kod, { format:'CODE128', displayValue:false, margin:2, height:38 });
+}
+
+function hodnota(id){
+  return String(document.getElementById(id).value || '').trim().toUpperCase();
+}
+
+function vykresli(){
+  document.getElementById('obsah').innerHTML = '';
+
+  const stroj = hodnota('stroj');
+  const nahrada = hodnota('nahrada');
+  const lokace = hodnota('lokace');
+  const lokace2 = hodnota('lokace2');
+  const nazev = document.getElementById('nazevStroje').value || '';
+
+  if(stroj)   stitek('Stroj — nalep na stroj', stroj, nazev);
+  if(lokace)  stitek('Lokace — nalep na regál', lokace, 'kde stroj ' + stroj + ' leží');
+  if(nahrada) stitek('Náhradní kus', nahrada, nazev);
+  if(lokace2) stitek('Lokace náhrady', lokace2, 'kde stroj ' + nahrada + ' leží');
+}
+
+vykresli();
+</script>
+</body>
+</html>

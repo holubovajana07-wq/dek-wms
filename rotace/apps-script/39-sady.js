@@ -55,8 +55,13 @@ function sadyKeStroji_(psk, pp) {
 
     const typ = String(radek[SA.TYP - 1] || '').trim();
 
+    const ppDoplnku = String(radek[SA.PP_DOPLNKU - 1] || '').trim();
+
     // Tentýž doplněk bývá na víc řádcích (různá PP téhož stroje) – nezdvojovat.
-    const klic = (typ + '|' + nazev).toLowerCase();
+    // Do klíče patří i PP doplňku: pila má sedm různých kotoučů, co se všechny
+    // jmenují „DIA kotouč řezný pr. 305 mm". Bez PP by z nich zbyl jeden
+    // a skladník by nevěděl, který má přiložit.
+    const klic = (typ + '|' + nazev + '|' + ppDoplnku).toLowerCase();
     if (videne[klic]) return;
     videne[klic] = true;
 
@@ -64,7 +69,8 @@ function sadyKeStroji_(psk, pp) {
       nazev: nazev,
       typ: typ,
       mnozstvi: String(radek[SA.MNOZSTVI - 1] || '').trim(),
-      pp: String(radek[SA.PP_DOPLNKU - 1] || '').trim(),
+      pp: ppDoplnku,
+      sada: String(radek[SA.SADA - 1] || '').trim(),
       vzdy: sadaJedeVzdy_(typ)
     });
   });

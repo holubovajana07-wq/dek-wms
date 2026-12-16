@@ -1,0 +1,140 @@
+// ============================================================
+// Zkušební scénář: jeden stroj na S093 od požadavku po naložení
+// ============================================================
+// Pouští se RUČNĚ z editoru. Připraví všechno, co test potřebuje,
+// a vypíše, co se má naskenovat.
+//
+// Proč zrovna pila rozbrušovací PSK0415:
+//   • na S093 jsou dva kusy (5DA1 a 87MY) → jde vyzkoušet i náhrada
+//     ze skupiny, když se první kus nenajde
+//   • má sadu: kufr přepravní (jede vždy, předzaškrtnutý) a sedm
+//     různých DIA kotoučů (vybírá skladník) → vyzkouší se odklikávání
+//   • PSK0415 ≠ PP00322, takže se ověří i převodník PSK ↔ PP
+//
+// ⚠ Lokace P1-A-03 je VYMYŠLENÁ, stejně jako celý seznam lokací pro
+// Prostějov (viz 36-zaskladneni.js). Pro zkoušku stačí, pro provoz ne.
+
+const TEST_STROJ = '5DA1';
+const TEST_NAHRADA = '87MY';
+const TEST_SKLAD = 'S093';
+const TEST_LOKACE = 'P1-A-03';
+const TEST_POBOCKA = 'P130';
+
+/**
+ * Postaví výchozí stav: stroj leží zaskladněný na konkrétní lokaci,
+ * druhý kus je taky k dispozici jako možná náhrada.
+ *
+ * Spustit PŘED odesláním zkušebního požadavku na help.
+ */
+function pripravTestS093() {
+  const zpravy = [];
+
+  // 1) hrubé lokace pro S093 – bez nich by nešel dokončit příjem
+  const listLokaci = tabulka_().getSheetByName(LIST_LOKACE);
+  if (!listLokaci) {
+    zpravy.push('❌ List ' + LIST_LOKACE + ' v tabulce není – spusť nastavTabulku().');
+  } else {
+    const pridano = pridejHrubeLokace_(listLokaci, TEST_SKLAD,
+      ['PŘÍJEM RAMPA', 'HALA A', 'VENKOVNÍ PLOCHA']);
+    zpravy.push('Hrubé lokace pro ' + TEST_SKLAD + ': přidáno ' + pridano +
+      ' (co tam bylo, zůstalo).');
+  }
+
+  // 2) oba kusy postavit na regál a uvolnit
+  [TEST_STROJ, TEST_NAHRADA].forEach((stroj, poradi) => {
+    const vZasobe = zasobaNajdiStroj_(stroj);
+    if (!vZasobe) {
+      zpravy.push('❌ Stroj ' + stroj + ' není v zásobě – spusť naplnZasobuZeSoupisu().');
+      return;
+    }
+
+    const lokace = poradi === 0 ? TEST_LOKACE : 'P1-A-04';
+    const list = list_(LIST_ZASOBA);
+    list.getRange(vZasobe.radek, ZS.SKLAD).setValue(TEST_SKLAD);
+    list.getRange(vZasobe.radek, ZS.LOKACE).setValue(lokace);
+    list.getRange(vZasobe.radek, ZS.STAV).setValue(ZASOBA_NA_SKLADE);
+    list.getRange(vZasobe.radek, ZS.POZADAVEK).setValue('');
+    list.getRange(vZasobe.radek, ZS.POHYB).setValue(new Date());
+    obarviZasobu_(list, vZasobe.radek, ZASOBA_NA_SKLADE);
+
+    zapisPohyb_({
+      akce: 'ZASKLADNĚNÍ', sklad: TEST_SKLAD, klic: vZasobe.klic, stroj: stroj,
+      nazev: vZasobe.nazev, pp: vZasobe.pp, lokaceNa: lokace,
+      stav: ZASOBA_NA_SKLADE, kdo: 'příprava testu',
+      poznamka: 'zkušební scénář'
+    });
+
+    zpravy.push('Stroj ' + stroj + ' (' + vZasobe.nazev + ') → ' +
+      TEST_SKLAD + ' / ' + lokace + ', na skladě.');
+  });
+
+  // 3) co si skladník odklikne při výdeji
+  const sada = sadyKeStroji_('PSK0415', 'PP00322');
+  zpravy.push('Sada ke stroji: ' + sada.length + ' položek (' +
+    sada.filter(s => s.vzdy).length + ' předzaškrtnutých).');
+  sada.forEach(s => zpravy.push('   ' + (s.vzdy ? '[x] ' : '[ ] ') +
+    s.nazev + (s.pp ? ' · ' + s.pp : '') + ' · ' + s.typ));
+
+  zpravy.push('');
+  zpravy.push('--- CO NASKENOVAT NA ČTEČCE ---');
+  zpravy.push('stroj:   ' + TEST_STROJ);
+  zpravy.push('lokace:  ' + TEST_LOKACE);
+  zpravy.push('náhrada: ' + TEST_NAHRADA + ' (na P1-A-04)');
+  zpravy.push('Štítky k vytištění: test-stitek.html');
+
+  const text = zpravy.join('\n');
+  log_('PŘÍPRAVA TESTU', TEST_STROJ, 'OK', TEST_SKLAD + ' / ' + TEST_LOKACE);
+  Logger.log(text);
+  return text;
+}
+
+/** Doplní do listu LOKACE hrubé lokace daného skladu, pokud tam nejsou. */
+function pridejHrubeLokace_(list, sklad, kody) {
+  const posledni = list.getLastRow();
+  const sirka = Math.max(list.getLastColumn(), LOKACE_SL.SKLAD);
+
+  const stavajici = {};
+  if (posledni >= 2) {
+    list.getRange(2, 1, posledni - 1, sirka).getValues().forEach(r => {
+      const kod = String(r[LOKACE_SL.KOD - 1] || '').toUpperCase().trim();
+      const kdeSklad = String(r[LOKACE_SL.SKLAD - 1] || '').toUpperCase().trim();
+      if (kod) stavajici[kdeSklad + '|' + kod] = true;
+    });
+  }
+
+  let pridano = 0;
+  kody.forEach(kod => {
+    const klic = String(sklad).toUpperCase() + '|' + kod.toUpperCase();
+    if (stavajici[klic]) return;
+
+    const radek = new Array(sirka).fill('');
+    radek[LOKACE_SL.KOD - 1] = kod;
+    radek[LOKACE_SL.AKTIVNI - 1] = true;
+    radek[LOKACE_SL.SKLAD - 1] = String(sklad).toUpperCase();
+    list.appendRow(radek);
+    pridano++;
+  });
+
+  return pridano;
+}
+
+/** Úklid po testu: oba kusy zpátky tam, kde byly po naplnění zásoby. */
+function uklidTestS093() {
+  const zpravy = [];
+
+  [TEST_STROJ, TEST_NAHRADA].forEach(stroj => {
+    const vZasobe = zasobaNajdiStroj_(stroj);
+    if (!vZasobe) { zpravy.push('Stroj ' + stroj + ' v zásobě není.'); return; }
+
+    const list = list_(LIST_ZASOBA);
+    list.getRange(vZasobe.radek, ZS.LOKACE).setValue(LOKACE_NEZASKLADNENO);
+    list.getRange(vZasobe.radek, ZS.STAV).setValue(ZASOBA_PRIJATO);
+    list.getRange(vZasobe.radek, ZS.POZADAVEK).setValue('');
+    obarviZasobu_(list, vZasobe.radek, ZASOBA_PRIJATO);
+    zpravy.push('Stroj ' + stroj + ' vrácen na „nezaskladněno".');
+  });
+
+  const text = zpravy.join('\n');
+  Logger.log(text);
+  return text;
+}

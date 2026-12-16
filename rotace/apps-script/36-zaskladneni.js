@@ -20,7 +20,8 @@ const PATRA_REGALU = ['00', '01', '02', '03', '04', '05', '06'];
 const REGAL_OD = 6;
 const REGAL_DO = 31;
 
-function seznamLokaci_() {
+/** Úžice CS2: vnitřní hala H1 + venkovní plochy V1. Zaměřeno, platí. */
+function lokaceS096_() {
   const seznam = [];
 
   // Vnitřní hala: H1-I-<regál 06..31>-<patro 00..06>
@@ -40,15 +41,61 @@ function seznamLokaci_() {
 }
 
 /**
+ * Prostějov CS1.
+ *
+ * ⚠ TYHLE KÓDY JSOU VYMYŠLENÉ. Skutečné rozložení regálů v Prostějově
+ * nikdo nedodal, a bez nějakého seznamu by na S093 nešlo zaskladnit vůbec
+ * nic. Až přijdou pravé kódy, přepsat tady a znovu vytisknout štítky.
+ */
+function lokaceS093_() {
+  const seznam = [];
+
+  // Hala: P1-A-01..20 a P1-B-01..20
+  ['A', 'B'].forEach(rada => {
+    for (let cislo = 1; cislo <= 20; cislo++) {
+      seznam.push('P1-' + rada + '-' + ('0' + cislo).slice(-2));
+    }
+  });
+
+  // Venkovní plocha: P1-V-01..10
+  for (let cislo = 1; cislo <= 10; cislo++) {
+    seznam.push('P1-V-' + ('0' + cislo).slice(-2));
+  }
+
+  return seznam;
+}
+
+const LOKACE_SKLADU = { S096: lokaceS096_, S095: lokaceS096_, S093: lokaceS093_ };
+
+/**
+ * Platné kódy lokací pro daný sklad. Bez skladu vrátí všechny –
+ * kódy se mezi sklady nekryjí, takže se tím nic nerozmaže.
+ */
+function seznamLokaci_(sklad) {
+  const kod = String(sklad || '').toUpperCase().trim();
+  if (kod && LOKACE_SKLADU[kod]) return LOKACE_SKLADU[kod]();
+
+  const vse = [];
+  Object.keys(LOKACE_SKLADU).forEach(k => {
+    LOKACE_SKLADU[k]().forEach(l => { if (vse.indexOf(l) === -1) vse.push(l); });
+  });
+  return vse;
+}
+
+/**
  * Kód z naskenovaného štítku. Čtečka někdy přilepí mezeru nebo konec řádku,
  * takže se porovnává proti seznamu, ne jen na tvar.
+ *
+ * Sklad se předává proto, aby skladník v Prostějově nenaskenoval regál
+ * z Úžic – obojí jsou platné kódy, ale ne na tomhle skladě.
  */
-function overLokaci_(lokace) {
+function overLokaci_(lokace, sklad) {
   const kod = String(lokace || '').toUpperCase().replace(/\s+/g, '').trim();
   if (!kod) throw new Error('Chybí lokace.');
 
-  if (seznamLokaci_().indexOf(kod) === -1) {
-    throw new Error('Lokace „' + kod + '" neexistuje. Naskenuj štítek regálu.');
+  if (seznamLokaci_(sklad).indexOf(kod) === -1) {
+    throw new Error('Lokace „' + kod + '" na skladu ' + (sklad || '—') +
+      ' neexistuje. Naskenuj štítek regálu.');
   }
   return kod;
 }
@@ -86,7 +133,7 @@ function zaskladneniSeznam_(sklad) {
 
 /** Naskenovaný regál se zapíše k položce a ta se tím uvolní k výdeji. */
 function zaskladniPolozku_(klic, lokace, kdo) {
-  const kod = overLokaci_(lokace);
+  const kod = overLokaci_(lokace, kdo.sklad);
   const polozka = zasobaZaskladni_(klic, kod, kdo.sklad);
 
   zapisPohyb_({

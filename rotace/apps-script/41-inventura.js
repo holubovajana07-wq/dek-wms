@@ -439,7 +439,7 @@ function invPreskladni_(klic, lokace, kdo) {
     throw new Error('Položka patří na sklad ' + vZasobe.sklad + ', ne na ' + kdo.sklad + '.');
   }
 
-  const kam = overLokaci_(lokace);
+  const kam = overLokaci_(lokace, kdo.sklad);
   const puvodni = vZasobe.lokace;
   if (puvodni === kam) throw new Error('Stroj už na lokaci ' + kam + ' je.');
 
