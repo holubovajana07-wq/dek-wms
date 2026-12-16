@@ -269,6 +269,21 @@ function tscZapisPoznamku_(idRezervace, poznamka) {
   }
 }
 
+/**
+ * Odebere náš segment z poznámky, zbytek nechá být.
+ *
+ * Úklid po zkoušce. V ostrém systému musí jít každý zápis vzít zpátky,
+ * jinak po testování zůstanou v poznámkách nesmysly a dispečink přestane
+ * poznámkám věřit.
+ */
+function tscOdeberSegment_(stavajici, segment) {
+  return String(stavajici || '')
+    .split(TSC_ODDELOVAC)
+    .map(c => c.trim())
+    .filter(c => c && c !== segment)
+    .join(TSC_ODDELOVAC);
+}
+
 /** Zkouška nanečisto: najde rezervaci a ukáže, co by se zapsalo. */
 function zkusTscPoznamku() {
   const zitra = new Date(Date.now() + 24 * 60 * 60 * 1000);

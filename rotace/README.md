@@ -349,7 +349,31 @@ je dlouhý a dva podobné stroje se v něm pletou.
 > Doopravdy začne zapisovat až po nastavení `TSC_ZAPIS` = `ANO`.
 > Přihlášení patří do `TSC_USERNAME` / `TSC_PASSWORD`.
 
-Zkouška nanečisto: spustit `zkusTscPoznamku()`.
+### Jak TSC vyzkoušet
+
+TSC je **ostrý systém**, proto se nezkouší „spustím to a uvidím". Testy
+v `16-tsc-test.js` jdou po krocích a **zapisují až poslední dva**:
+
+| Funkce | Co dělá | Píše? |
+|---|---|---|
+| `tscTest1Prihlaseni()` | ověří jméno a heslo | ne |
+| `tscTest2Rezervace()` | vypíše rezervace dne i s poznámkami a pobočkami | ne |
+| `tscTest3Nanecisto()` | ukáže přesně, co by se zapsalo | ne |
+| `tscTest4Zapis()` | zapíše do **jedné** rezervace, jejíž Id zadáš | **ano** |
+| `tscTest5Uklid()` | odebere náš segment, zbytek poznámky nechá | **ano** |
+
+Co se nastavuje, je nahoře v souboru (`TEST_TSC_DEN`, `TEST_TSC_POBOCKA`,
+`TEST_TSC_STROJ`, `TEST_TSC_REZERVACE`) — Apps Script neumí funkci při
+spuštění předat parametry.
+
+> **Test 2 je ten důležitý.** Tam se pozná, jestli vidíme totéž co
+> dispečink a hlavně **jak jsou v datech zapsané pobočky** — podle nich se
+> rezervace hledá a je to jediné, co může nenápadně nesedět.
+
+> `tscTest4Zapis()` si rezervaci schválně **nehledá sám** — Id musíš opsat
+> z testu 2. Je to pojistka, aby zkouška netrefila rezervaci, o které nevíš.
+
+Rychlá zkouška nanečisto celou cestou: `zkusTscPoznamku()`.
 
 **Jak dopadl zápis, je vidět na řádku požadavku** ve sloupci `TSC`:
 
