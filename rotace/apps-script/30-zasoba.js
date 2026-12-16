@@ -23,11 +23,15 @@ const ZS = {
 };
 const ZS_POCET = 11;
 
+// Volné k výdeji. Až sem se stroj dostane zaskladněním na regál.
 const ZASOBA_NA_SKLADE = 'na skladě';
+// Přijato na CS, odloženo na hrubé lokaci, ale ještě ne na regále.
+// K výdeji se NENABÍZÍ – dokud nemá regál, nikdo ho ve skladu nenajde.
+const ZASOBA_PRIJATO = 'přijato';
 const ZASOBA_VYDANO = 'vydáno';
 // Stroj s vadou v evidenci zůstává, ale k výdeji se nikdy nenabídne.
 const ZASOBA_POSKOZENO = 'poškozeno';
-// Přijato, ale ještě neleží na regálu. Lokaci doplní krok Zaskladnění.
+// Záloha pro naskladnění z listu POHYBY, kde lokace chybět může.
 const LOKACE_NEZASKLADNENO = 'nezaskladněno';
 
 function zasobaVse_() {
@@ -142,30 +146,41 @@ function zasobaPrijem_(udaje) {
   return radek;
 }
 
-/** Zaskladnění: doplní lokaci k už přijatému řádku. */
+/**
+ * Zaskladnění: hrubá lokace z příjmu se přepíše na skutečný regál
+ * a položka se tím stává volnou k výdeji.
+ *
+ * Vrací položku tak, jak vypadala PŘED zápisem – volající z ní bere
+ * předchozí lokaci do historie.
+ */
 function zasobaZaskladni_(klic, lokace, sklad) {
   const polozka = zasobaNajdiKlic_(klic);
   if (!polozka) throw new Error('Položka ' + klic + ' v zásobě není.');
   if (polozka.sklad !== String(sklad).toUpperCase().trim()) {
     throw new Error('Položka leží na ' + polozka.sklad + ', ne na ' + sklad + '.');
   }
+  if (polozka.stav === ZASOBA_VYDANO) {
+    throw new Error('Položka ' + klic + ' je už vydaná, zaskladnit ji nejde.');
+  }
+
+  // Poškozený kus si stav drží – zaskladněním se z něj volný stroj nestane.
+  const novyStav = polozka.stav === ZASOBA_POSKOZENO ? ZASOBA_POSKOZENO : ZASOBA_NA_SKLADE;
 
   const list = list_(LIST_ZASOBA);
   list.getRange(polozka.radek, ZS.LOKACE).setValue(String(lokace).toUpperCase().trim());
+  list.getRange(polozka.radek, ZS.STAV).setValue(novyStav);
   list.getRange(polozka.radek, ZS.POHYB).setValue(new Date());
-  obarviZasobu_(list, polozka.radek, polozka.stav);
+  obarviZasobu_(list, polozka.radek, novyStav);
 
   return polozka;
 }
 
-/** Šedá = pryč, červená = vada, žlutá = čeká na zaskladnění, bílá = v pořádku. */
+/** Šedá = pryč, červená = vada, žlutá = čeká na regál, bílá = volné. */
 function obarviZasobu_(list, radek, stav) {
-  const lokace = String(list.getRange(radek, ZS.LOKACE).getValue() || '').trim();
-
   let barva = null;
   if (stav === ZASOBA_VYDANO) barva = '#efefef';
   else if (stav === ZASOBA_POSKOZENO) barva = '#f4cccc';
-  else if (lokace === LOKACE_NEZASKLADNENO) barva = '#fff2cc';
+  else if (stav === ZASOBA_PRIJATO) barva = '#fff2cc';
 
   list.getRange(radek, 1, 1, ZS_POCET).setBackground(barva);
 }

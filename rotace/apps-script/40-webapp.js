@@ -13,7 +13,7 @@ function doGet(e) {
       // Verzi zvyšovat při každé změně backendu – podle ní se pozná,
       // jestli je nasazená aktuální verze, nebo běží stará.
       case 'ping':
-        return json_({ ok: true, verze: '3.1', cas: new Date() });
+        return json_({ ok: true, verze: '3.2', cas: new Date() });
       case 'sklady':
         return json_({ ok: true, sklady: Object.keys(SKLADY).map(k => ({ kod: k, nazev: SKLADY[k] })) });
       case 'uzivatele':
@@ -32,8 +32,9 @@ function doGet(e) {
       case 'vydej': return json_(apiVydej_(p.id, p.stroj, kdo));
       case 'nesplneno': return json_(apiNesplneno_(p.id, p.duvod, kdo));
       case 'doklad': return json_(apiDoklad_(p.kod, kdo));
-      case 'prijem': return json_(apiPrijem_(p.psp, p.klic, kdo));
-      case 'zavada': return json_(apiZavada_(p.psp, p.klic, p.popis, kdo));
+      case 'prijem': return json_(apiPrijem_(p.psp, p.klic, p.lokace, kdo));
+      case 'zavada': return json_(apiZavada_(p.psp, p.klic, p.lokace, p.popis, kdo));
+      case 'lokace': return json_({ ok: true, lokace: lokaceProSklad_(kdo.sklad) });
       case 'kZaskladneni': return json_(apiKZaskladneni_(kdo));
       case 'zaskladni': return json_(apiZaskladni_(p.klic, p.lokace, kdo));
       default: return json_({ ok: false, chyba: 'Neznámá akce: ' + (p.action || '') });
@@ -144,8 +145,8 @@ function apiDoklad_(kod, kdo) {
   return { ok: true, doklad: doklad };
 }
 
-/** Příjem jedné položky dokladu do skladové zásoby – bez lokace. */
-function apiPrijem_(psp, klic, kdo) {
+/** Příjem jedné položky dokladu – s hrubou lokací z listu LOKACE. */
+function apiPrijem_(psp, klic, lokace, kdo) {
   if (!psp) throw new Error('Chybí doklad.');
   if (!klic) throw new Error('Chybí položka.');
 
@@ -153,15 +154,17 @@ function apiPrijem_(psp, klic, kdo) {
   if (!zamek.tryLock(15000)) throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
 
   try {
-    const vysledek = prijemZapis_(psp, klic, kdo);
+    const vysledek = prijemZapis_(psp, klic, lokace, kdo);
     return {
       ok: true,
       psp: vysledek.psp,
       klic: vysledek.klic,
       stroj: vysledek.stroj,
       nazev: vysledek.nazev,
+      lokace: vysledek.lokace,
       zbyva: vysledek.zbyva,
-      zprava: 'Přijato na ' + kdo.sklad + ', čeká na zaskladnění.'
+      zprava: 'Přijato na ' + kdo.sklad + ', odloženo na ' + vysledek.lokace +
+        '. Čeká na zaskladnění.'
     };
   } finally {
     zamek.releaseLock();
@@ -169,7 +172,7 @@ function apiPrijem_(psp, klic, kdo) {
 }
 
 /** Závada: poškozený kus se zapíše do evidence, nahlásí a k výdeji se nenabídne. */
-function apiZavada_(psp, klic, popis, kdo) {
+function apiZavada_(psp, klic, lokace, popis, kdo) {
   if (!psp) throw new Error('Chybí doklad.');
   if (!klic) throw new Error('Chybí položka.');
 
@@ -177,7 +180,7 @@ function apiZavada_(psp, klic, popis, kdo) {
   if (!zamek.tryLock(15000)) throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
 
   try {
-    const vysledek = prijemZavada_(psp, klic, popis, kdo);
+    const vysledek = prijemZavada_(psp, klic, lokace, popis, kdo);
     return {
       ok: true,
       psp: vysledek.psp,
@@ -243,6 +246,14 @@ function apiVydej_(id, stroj, kdo) {
 
     const vZasobe = zasobaNajdiStroj_(naskenovany);
     if (!vZasobe) throw new Error('Stroj ' + naskenovany + ' není ve skladové zásobě.');
+    if (vZasobe.stav === ZASOBA_PRIJATO) {
+      throw new Error('Stroj ' + naskenovany + ' je přijatý, ale ještě nezaskladněný. ' +
+        'Nejdřív mu v záložce Zaskladnění naskenuj regál.');
+    }
+    if (vZasobe.stav === ZASOBA_POSKOZENO) {
+      throw new Error('Stroj ' + naskenovany + ' je vedený jako poškozený, vydat ho nelze.' +
+        (vZasobe.poznamka ? ' (' + vZasobe.poznamka + ')' : ''));
+    }
     if (vZasobe.stav !== ZASOBA_NA_SKLADE) throw new Error('Stroj ' + naskenovany + ' je už vydaný.');
     if (vZasobe.sklad !== sklad) throw new Error('Stroj ' + naskenovany + ' leží na ' + vZasobe.sklad + ', ne na ' + sklad + '.');
 
@@ -265,6 +276,14 @@ function apiVydej_(id, stroj, kdo) {
     obarviRadek_(list, radek);
 
     zasobaOznacVydano_(vZasobe.radek);
+
+    zapisPohyb_({
+      akce: 'VÝDEJ', sklad: sklad, klic: vZasobe.klic, stroj: naskenovany,
+      nazev: vZasobe.nazev, pp: vZasobe.pp, doklad: vZasobe.doklad,
+      lokaceZ: vZasobe.lokace, stav: ZASOBA_VYDANO, kdo: kdo.jmeno,
+      poznamka: 'požadavek ' + id + ', na ' + list.getRange(radek, SL.POBOCKA).getValue() +
+        (naskenovany !== pozadovany ? ', náhrada za ' + pozadovany : '')
+    });
 
     log_('VÝDEJ', id, 'OK', naskenovany +
       (naskenovany !== pozadovany ? ' (náhrada za ' + pozadovany + ')' : '') +

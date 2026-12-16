@@ -32,6 +32,12 @@ const BLOK_KONEC = '### KONEC';
 const LIST_ROTACE = 'ROTACE';
 const LIST_ZASOBA = 'ZASOBA_CS';
 const LIST_ZAVADY = 'ZAVADY';
+// Hrubé lokace, které se nabízejí při příjmu. List patří WMS, rotace do něj
+// jen přidala sloupec Sklad – aby měl každý sklad svoje místa.
+const LIST_LOKACE = 'LOKACE';
+// Historie: každý krok skladníka = jeden řádek. Vlastní list, ne WMS POHYBY –
+// dva zapisovatelé nad jedním listem = rozsypaná historie.
+const LIST_POHYBY_ROTACE = 'ROTACE_POHYBY';
 const LIST_LOG = 'ROTACE_LOG';
 const LIST_CONTROL = 'ROTACE_CONTROL';
 

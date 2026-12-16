@@ -1,12 +1,16 @@
 // ============================================================
 // Zaskladnění: přijatému zboží se doplní regál
 // ============================================================
-// Příjem zapíše řádek s lokací „nezaskladněno". Tady se doplní regál –
-// skladník naskenuje štítek lokace a tím se v ZASOBA_CS objeví, kde to leží.
+// Příjem odloží zboží na hrubou lokaci (z listu LOKACE) a dá mu stav
+// „přijato". Tady se hrubá lokace přepíše na skutečný regál – skladník
+// naskenuje štítek – a položka se tím stává volnou k výdeji.
 //
 // Proč dva kroky a ne jeden: při příjmu stojí skladník u auta a potřebuje
 // hlavně odbavit doklad. Regály obchází až potom, s vozíkem. Jeden krok by
 // ho nutil rozhodnout o místě dřív, než ví, kam se co vejde.
+//
+// ⚠ Poškozený kus se tu nenabízí. Uskladnit se nedá, zůstává tam, kam ho
+// skladník při příjmu odložil, a drží si stav „poškozeno".
 //
 // Zaskladňuje se i příslušenství – to ID stroje nemá a drží ho klíč
 // `<PSP>#<pořadí>` (viz 30-zasoba.js).
@@ -57,9 +61,7 @@ function zaskladneniSeznam_(sklad) {
   const kdeSklad = String(sklad).toUpperCase().trim();
 
   const ceka = zasobaVse_().filter(s =>
-    s.sklad === kdeSklad &&
-    s.lokace === LOKACE_NEZASKLADNENO &&
-    s.stav !== ZASOBA_VYDANO
+    s.sklad === kdeSklad && s.stav === ZASOBA_PRIJATO
   );
 
   const doklady = {};
@@ -74,7 +76,7 @@ function zaskladneniSeznam_(sklad) {
       stroj: s.stroj,
       nazev: s.nazev,
       pp: s.pp,
-      poskozeno: s.stav === ZASOBA_POSKOZENO,
+      odlozeno: s.lokace,      // hrubá lokace z příjmu – kde to teď leží
       poznamka: s.poznamka
     });
   });
@@ -82,14 +84,21 @@ function zaskladneniSeznam_(sklad) {
   return Object.keys(doklady).sort().map(psp => doklady[psp]);
 }
 
-/** Naskenovaná lokace se zapíše k položce. */
+/** Naskenovaný regál se zapíše k položce a ta se tím uvolní k výdeji. */
 function zaskladniPolozku_(klic, lokace, kdo) {
   const kod = overLokaci_(lokace);
   const polozka = zasobaZaskladni_(klic, kod, kdo.sklad);
 
+  zapisPohyb_({
+    akce: 'ZASKLADNĚNÍ', sklad: kdo.sklad, klic: klic, stroj: polozka.stroj,
+    nazev: polozka.nazev, pp: polozka.pp, doklad: polozka.doklad,
+    lokaceZ: polozka.lokace, lokaceNa: kod,
+    stav: ZASOBA_NA_SKLADE, kdo: kdo.jmeno
+  });
+
   log_('ZASKLADNĚNÍ', klic, 'OK',
-    kod + ', ' + kdo.sklad + (polozka.doklad ? ', ' + polozka.doklad : '') +
-    ', zaskladnil ' + kdo.jmeno);
+    (polozka.lokace ? polozka.lokace + ' → ' : '') + kod + ', ' + kdo.sklad +
+    (polozka.doklad ? ', ' + polozka.doklad : '') + ', zaskladnil ' + kdo.jmeno);
 
   return { klic: klic, lokace: kod, stroj: polozka.stroj, nazev: polozka.nazev };
 }

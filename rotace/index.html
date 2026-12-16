@@ -110,7 +110,7 @@
 
 <script src="konfigurace.js"></script>
 <script>
-const VERZE = '3.1';
+const VERZE = '3.2';
 
 let stav = {
   url: (typeof ROTACE_URL !== 'undefined' && ROTACE_URL) ? ROTACE_URL : '',
@@ -125,6 +125,8 @@ let stav = {
   aktualni: null,
   doklad: null,       // doklad otevřený v příjmu
   prijimany: null,    // položka, u které se hlásí závada
+  rezim: '',          // 'prijem' nebo 'zavada' při výběru hrubé lokace
+  hrubeLokace: [],    // nabídka z listu LOKACE pro můj sklad
   zaskladneni: [],    // doklady čekající na regál
   zDoklad: null,      // doklad otevřený v zaskladnění
   zPolozka: null      // položka, které se zadává regál
@@ -864,84 +866,126 @@ function vykresliDoklad(zprava, typZpravy){
 
   document.querySelectorAll('[data-prijmi]').forEach(function(tlacitko){
     tlacitko.addEventListener('click', function(){
-      odesliPrijem(tlacitko.getAttribute('data-prijmi'), tlacitko);
+      obrazovkaOdlozeni(tlacitko.getAttribute('data-prijmi'), 'prijem');
     });
   });
   document.querySelectorAll('[data-zavada]').forEach(function(tlacitko){
     tlacitko.addEventListener('click', function(){
-      obrazovkaZavada(tlacitko.getAttribute('data-zavada'));
+      obrazovkaOdlozeni(tlacitko.getAttribute('data-zavada'), 'zavada');
     });
   });
 }
 
-async function odesliPrijem(klic, tlacitko){
-  if(tlacitko) tlacitko.disabled = true;
+// ---------- kam jsi to odložil ----------
+// Hrubá lokace z listu LOKACE – ne regál. Tady skladník stojí u auta a jen
+// říká, kam zboží dal, než ho obejde s vozíkem. Regál se skenuje až
+// v Zaskladnění. Lokace se nepíše ani neskenuje, vybírá se z tlačítek:
+// na každém skladě jsou jiné a vymyslet se nedají.
+//
+// Závada jde stejnou cestou. Poškozený stroj se sice neuskladní, ale někde
+// fyzicky leží – bez lokace by ho nikdo nenašel, až se pro něj pojede.
 
-  try{
-    const data = await zavolej('prijem', { psp: stav.doklad.psp, klic: klic });
-
-    const znovu = await zavolej('doklad', { kod: stav.doklad.psp });
-    stav.doklad = znovu.doklad;
-    vykresliDoklad(
-      (data.stroj || data.nazev || 'Položka') + ' přijata – čeká na zaskladnění.' +
-      (data.zbyva ? ' Zbývá ' + data.zbyva + '.' : ' Doklad je hotový.'),
-      'ok');
-  }catch(err){
-    if(tlacitko) tlacitko.disabled = false;
-    document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
-  }
+async function nactiHrubeLokace(){
+  if(stav.hrubeLokace && stav.hrubeLokace.length) return stav.hrubeLokace;
+  const data = await zavolej('lokace', {});
+  stav.hrubeLokace = data.lokace || [];
+  return stav.hrubeLokace;
 }
 
-// ---------- závada ----------
-// Poškozený stroj se uskladnit nedá, ale v evidenci být musí – jinak se po něm
-// nikdo nezeptá. Zapíše se jako poškozený (k výdeji se nenabídne), přibude
-// řádek do listu ZAVADY a odejde e-mail.
-
-function obrazovkaZavada(klic){
+async function obrazovkaOdlozeni(klic, rezim){
   const p = (stav.doklad.polozky || []).filter(function(x){ return x.klic === klic; })[0];
   if(!p) return;
   stav.prijimany = p;
+  stav.rezim = rezim;
 
-  hlavicka('Závada', stav.sklad);
-  document.getElementById('obsah').innerHTML =
-    pruh('pozor', 'Stroj se zapíše jako poškozený. Uskladnit ho nelze, k výdeji ' +
-      'se nenabídne a odejde e-mail.') +
+  const zavada = rezim === 'zavada';
+
+  hlavicka(zavada ? 'Závada' : 'Kam jsi to dal', stav.sklad);
+  document.getElementById('obsah').innerHTML = '<div class="prazdno">Načítám lokace…</div>';
+  ukazListy('prijem');
+
+  let lokace;
+  try{
+    lokace = await nactiHrubeLokace();
+  }catch(err){
+    vykresliDoklad(err.message, 'chyba');
+    return;
+  }
+
+  let html = zavada
+    ? pruh('pozor', 'Stroj se zapíše jako poškozený. Uskladnit ho nelze, ' +
+        'k výdeji se nenabídne a odejde e-mail.')
+    : '';
+
+  html +=
     '<div class="karta prio">' +
       '<div class="velke">'+h(p.stroj || p.pp || ('položka ' + p.poradi))+'</div>' +
       '<div class="nazev">'+h(p.nazev || '')+'</div>' +
       '<div class="radek"><span class="popisek">doklad</span><strong>'+h(stav.doklad.psp)+'</strong></div>' +
-    '</div>' +
-    '<div class="karta">' +
-      '<div class="popisek">co je rozbité (nepovinné)</div>' +
-      '<input id="polePopis" autocomplete="off" placeholder="popis závady">' +
-      '<button id="tlacitkoNahlas">Nahlásit závadu</button>' +
-      '<button class="vedlejsi" onclick="vykresliDoklad()">Zpět na doklad</button>' +
     '</div>';
+
+  if(zavada){
+    html +=
+      '<div class="karta">' +
+        '<div class="popisek">co je rozbité (nepovinné)</div>' +
+        '<input id="polePopis" autocomplete="off" placeholder="popis závady">' +
+      '</div>';
+  }
+
+  if(!lokace.length){
+    html += pruh('chyba', 'Pro sklad ' + stav.sklad + ' nejsou v tabulce žádné lokace. ' +
+      'Doplň je do listu LOKACE ve sloupci Sklad.');
+  }else{
+    html += '<div class="oddelovac">Kam jsi zboží odložil' +
+            '<br><span class="popisek">klepni na lokaci, tím se příjem zapíše</span></div>' +
+            '<div class="mrizka-lokaci">' +
+            lokace.map(function(kod){
+              return '<button class="vedlejsi lokace-volba" data-lokace="'+h(kod)+'">'+h(kod)+'</button>';
+            }).join('') +
+            '</div>';
+  }
+
+  html += '<button class="vedlejsi" onclick="vykresliDoklad()">Zpět na doklad</button>';
+
+  document.getElementById('obsah').innerHTML = html;
   ukazListy('prijem');
 
-  document.getElementById('tlacitkoNahlas').addEventListener('click', odesliZavadu);
+  document.querySelectorAll('.lokace-volba').forEach(function(tlacitko){
+    tlacitko.addEventListener('click', function(){
+      odesliOdlozeni(tlacitko.getAttribute('data-lokace'));
+    });
+  });
 }
 
-async function odesliZavadu(){
-  const tlacitko = document.getElementById('tlacitkoNahlas');
-  const popis = (document.getElementById('polePopis').value || '').trim();
+async function odesliOdlozeni(lokace){
+  const zavada = stav.rezim === 'zavada';
+  const popis = zavada ? ((document.getElementById('polePopis') || {}).value || '').trim() : '';
 
-  tlacitko.disabled = true;
-  tlacitko.textContent = 'Odesílám…';
+  document.getElementById('spodek').classList.remove('skryty');
+  document.getElementById('spodek').innerHTML = '<button disabled>Ukládám…</button>';
 
   try{
-    await zavolej('zavada', {
+    const data = await zavolej(zavada ? 'zavada' : 'prijem', {
       psp: stav.doklad.psp,
       klic: stav.prijimany.klic,
+      lokace: lokace,
       popis: popis
     });
 
     const znovu = await zavolej('doklad', { kod: stav.doklad.psp });
     stav.doklad = znovu.doklad;
-    vykresliDoklad('Závada nahlášená, e-mail odešel. Stroj je v evidenci jako poškozený.', 'pozor');
+    document.getElementById('spodek').classList.add('skryty');
+
+    if(zavada){
+      vykresliDoklad('Závada nahlášená, e-mail odešel. Stroj je v evidenci jako poškozený.', 'pozor');
+    }else{
+      vykresliDoklad(
+        (data.stroj || data.nazev || 'Položka') + ' přijata, odložena na ' + data.lokace +
+        '. Čeká na zaskladnění.' + (data.zbyva ? ' Zbývá ' + data.zbyva + '.' : ''),
+        'ok');
+    }
   }catch(err){
-    tlacitko.disabled = false;
-    tlacitko.textContent = 'Nahlásit závadu';
+    document.getElementById('spodek').classList.add('skryty');
     document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
   }
 }
@@ -988,12 +1032,17 @@ function vykresliZaskladneni(zprava, typZpravy){
             (doklady.length === 1 ? ' doklad' : ' dokladů') + '</div>';
 
     doklady.forEach(function(d){
-      const vady = d.polozky.filter(function(p){ return p.poskozeno; }).length;
+      // Kde zboží leží – skladník podle toho ví, kam pro něj jít.
+      const kde = [];
+      d.polozky.forEach(function(p){
+        if(p.odlozeno && kde.indexOf(p.odlozeno) === -1) kde.push(p.odlozeno);
+      });
+
       html +=
         '<div class="karta prio" data-doklad="'+h(d.psp)+'">' +
           '<div class="velke" style="font-size:22px">'+h(d.psp)+'</div>' +
           '<div class="radek"><span class="popisek">položek</span><strong>'+d.polozky.length+'</strong></div>' +
-          (vady ? pruh('pozor', vady === 1 ? 'Jedna položka je poškozená.' : vady + ' položky jsou poškozené.') : '') +
+          (kde.length ? '<div class="radek"><span class="popisek">leží na</span><strong>'+h(kde.join(', '))+'</strong></div>' : '') +
         '</div>';
     });
   }
@@ -1019,11 +1068,11 @@ function otevriKZaskladneni(psp){
 
   d.polozky.forEach(function(p){
     html +=
-      '<div class="karta '+(p.poskozeno ? 'bezny' : 'prio')+'" data-polozka="'+h(p.klic)+'">' +
+      '<div class="karta prio" data-polozka="'+h(p.klic)+'">' +
         (p.stroj ? '' : '<span class="odznak" style="background:#777">PŘÍSLUŠENSTVÍ</span>') +
-        (p.poskozeno ? '<span class="odznak">POŠKOZENO</span>' : '') +
         '<div class="velke">'+h(p.stroj || p.pp || p.klic)+'</div>' +
         '<div class="nazev">'+h(p.nazev || '')+'</div>' +
+        (p.odlozeno ? '<div class="radek"><span class="popisek">leží na</span><strong>'+h(p.odlozeno)+'</strong></div>' : '') +
         (p.poznamka ? '<div class="radek"><span class="popisek">poznámka</span><strong>'+h(p.poznamka)+'</strong></div>' : '') +
       '</div>';
   });

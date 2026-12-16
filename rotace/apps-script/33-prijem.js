@@ -2,9 +2,9 @@
 // Příjem na CS podle dokladu (PSP)
 // ============================================================
 // Skladník naskenuje stroj nebo doklad, aplikace z listu DATA vytáhne celý
-// doklad se všemi položkami a on je jednu po druhé přijme. Lokace se v tomhle
-// kroku NEZADÁVÁ – řádek vznikne s lokací „nezaskladněno" a regál se doplní
-// až v kroku Zaskladnění.
+// doklad se všemi položkami a on je jednu po druhé přijme. U každé vybere
+// **hrubou lokaci** z listu LOKACE – kam zboží odložil, než ho obejde
+// s vozíkem. Skutečný regál se skenuje až v kroku Zaskladnění.
 //
 // Proč podle dokladu a ne jen podle QR stroje: v QR je pouhé ID stroje.
 // Na dokladu je ke stroji i název položky a kód PP, takže se zásoba plní
@@ -161,12 +161,17 @@ function prijemPolozka_(psp, klic) {
 }
 
 /**
- * Zapíše příjem jedné položky do zásoby – bez lokace.
+ * Zapíše příjem jedné položky do zásoby s hrubou lokací z listu LOKACE.
+ *
+ * Položka dostane stav „přijato": je na CS, ale dokud nemá regál, k výdeji
+ * se nenabízí – nikdo by ji ve skladu nenašel.
+ *
  * Skupinu (PSK) dohledá z historie; když ji nezná, zapíše aspoň PP z dokladu,
  * aby šel stroj nabídnout jako náhrada podle PP.
  */
-function prijemZapis_(psp, klic, kdo) {
+function prijemZapis_(psp, klic, lokace, kdo) {
   const { doklad, polozka } = prijemPolozka_(psp, klic);
+  const kam = overHrubouLokaci_(lokace, kdo.sklad);
 
   const psk = polozka.stroj ? dohledejPsk_(polozka.stroj, polozka.nazev) : '';
 
@@ -176,13 +181,21 @@ function prijemZapis_(psp, klic, kdo) {
     psk: psk,
     nazev: polozka.nazev,
     sklad: kdo.sklad,
-    lokace: LOKACE_NEZASKLADNENO,
+    lokace: kam,
+    stav: ZASOBA_PRIJATO,
     pp: polozka.pp,
     doklad: doklad.psp
   });
 
+  zapisPohyb_({
+    akce: 'PŘÍJEM', sklad: kdo.sklad, klic: polozka.klic, stroj: polozka.stroj,
+    nazev: polozka.nazev, pp: polozka.pp, doklad: doklad.psp,
+    lokaceNa: kam, stav: ZASOBA_PRIJATO, kdo: kdo.jmeno,
+    poznamka: 'z ' + (doklad.zKod || '—') + (polozka.stroj ? '' : ', příslušenství')
+  });
+
   log_('PŘÍJEM NA ČTEČCE', polozka.klic, 'OK',
-    doklad.psp + ', ' + kdo.sklad + ', čeká na zaskladnění' +
+    doklad.psp + ', ' + kdo.sklad + ', ' + kam + ', čeká na zaskladnění' +
     (polozka.stroj ? '' : ' (příslušenství)') +
     ', přijal ' + kdo.jmeno);
 
@@ -191,6 +204,7 @@ function prijemZapis_(psp, klic, kdo) {
     klic: polozka.klic,
     stroj: polozka.stroj,
     nazev: polozka.nazev,
+    lokace: kam,
     zbyva: doklad.polozky.filter(p => p.klic !== polozka.klic && !p.prijato).length
   };
 }
@@ -202,8 +216,11 @@ function prijemZapis_(psp, klic, kdo) {
  * záznam v evidenci – jen ve stavu „poškozeno", takže se k výdeji nikdy
  * nenabídne. Zároveň přibude řádek do listu ZAVADY a odejde e-mail.
  */
-function prijemZavada_(psp, klic, popis, kdo) {
+function prijemZavada_(psp, klic, lokace, popis, kdo) {
   const { doklad, polozka } = prijemPolozka_(psp, klic);
+  // Poškozený stroj taky někde fyzicky leží – bez lokace by ho nikdo nenašel,
+  // až se pro něj pojede. Uskladnit se nedá, odložit ano.
+  const kam = overHrubouLokaci_(lokace, kdo.sklad);
 
   const psk = polozka.stroj ? dohledejPsk_(polozka.stroj, polozka.nazev) : '';
   const text = String(popis || '').trim();
@@ -214,7 +231,7 @@ function prijemZavada_(psp, klic, popis, kdo) {
     psk: psk,
     nazev: polozka.nazev,
     sklad: kdo.sklad,
-    lokace: LOKACE_NEZASKLADNENO,
+    lokace: kam,
     pp: polozka.pp,
     doklad: doklad.psp,
     poznamka: text ? 'poškozeno – ' + text : 'poškozeno',
@@ -224,6 +241,13 @@ function prijemZavada_(psp, klic, popis, kdo) {
   const prijato = new Date();
   zapisZavadu_(doklad, polozka, text, kdo, prijato);
   const email = posliZavadu_(doklad, polozka, text, kdo, prijato);
+
+  zapisPohyb_({
+    akce: 'ZÁVADA', sklad: kdo.sklad, klic: polozka.klic, stroj: polozka.stroj,
+    nazev: polozka.nazev, pp: polozka.pp, doklad: doklad.psp,
+    lokaceNa: kam, stav: ZASOBA_POSKOZENO, kdo: kdo.jmeno,
+    poznamka: text || 'bez popisu'
+  });
 
   log_('ZÁVADA', polozka.klic, 'OK',
     doklad.psp + ', ' + kdo.sklad + ', nahlásil ' + kdo.jmeno +

@@ -208,8 +208,11 @@ obrazovka. Mrtvá záložka na čtečce nemá co dělat.
 
 Skladník naskenuje **stroj nebo doklad**, aplikace z listu `DATA` vytáhne celé
 PSP se všemi položkami — **stroje i příslušenství** — a on je jednu po druhé
-přijme. Položka přibude do `ZASOBA_CS` pod sklad, na který je přihlášený,
-s lokací **`nezaskladněno`**.
+přijme. U každé vybere **hrubou lokaci** (kam ji odložil) a položka přibude
+do `ZASOBA_CS` pod sklad, na který je přihlášený, ve stavu **`přijato`**.
+
+> ⚠ **Přijato ≠ volné k výdeji.** Dokud položka nemá regál, k výdeji se
+> nenabídne — nikdo by ji ve skladu nenašel. Uvolní ji až zaskladnění.
 
 Proč podle dokladu a ne jen podle QR stroje: **v QR kódu je pouhé ID stroje.**
 Na dokladu je k němu i název položky a kód `PP`, takže se zásoba plní kompletní
@@ -227,6 +230,28 @@ Doklad na **jiný centrální sklad**, než na jaký je skladník přihlášený
 nezakáže — jen se nahoře objeví žlutý pruh a zboží se přijme na sklad
 z přihlášení.
 
+### Dvě různé lokace, nezaměnit
+
+| Kde | Co to je | Odkud | Jak se zadává |
+|---|---|---|---|
+| **Příjem** | hrubá lokace — kam skladník zboží odložil u rampy | list **`LOKACE`** | vybere se z tlačítek |
+| **Zaskladnění** | skutečný regál, např. `H1-I-12-03` | seznam 208 kódů | **naskenuje** se štítek |
+
+List `LOKACE` patří WMS a má hlavičku
+`Lokace | Aktivní | Strojů teď | Které stroje | Stav | Přepočítáno`.
+Rotace mu přidala **sedmý sloupec `Sklad`**, aby měl každý sklad svoje místa.
+Přidává se **na konec**, takže WMS, které čte sloupce 1 a 2, o něm neví
+a nic se mu nerozbije.
+
+- **Prázdný `Sklad`** = lokace platí pro všechny sklady.
+- Řádky, co tam byly před tím, dostanou při `nastavTabulku()` **`S096`** —
+  patří CS2, jedinému skladu, kde dosud běželo WMS.
+- **Aktivní = NE** lokaci vypne, stejně jako ve WMS.
+
+Pro CS1 Úžice (`S095`) a CS1 Prostějov (`S093`) tam zatím **nic není** —
+dokud se lokace nedopíšou, příjem na těch skladech nepůjde dokončit a řekne to.
+Kontrola: spustit `prehledLokaci()`.
+
 ### Závada: stroj přijel poškozený
 
 U každé nepřijaté položky je vedle tlačítka **Přijmout** i **Závada**.
@@ -243,10 +268,15 @@ Pak se stane trojí:
 
 ### Zaskladnění: doplnit regál
 
-Záložka **Zaskladnění** ukazuje doklady, u kterých něco leží s lokací
-`nezaskladněno`, a jen pro vlastní sklad. Po klepnutí na doklad se vypíšou
+Záložka **Zaskladnění** ukazuje doklady, u kterých něco má stav `přijato`,
+a jen pro vlastní sklad. U každého je vidět, **kde to leží** — hrubá lokace
+z příjmu, aby skladník věděl, kam pro to jít. Po klepnutí na doklad se vypíšou
 všechny jeho položky včetně příslušenství. U každé se naskenuje **štítek
-regálu** a tím se v `ZASOBA_CS` doplní lokace.
+regálu**; tím se hrubá lokace přepíše na regál a položka se stává
+**volnou k výdeji**.
+
+> Poškozený kus se tu nenabízí — uskladnit se nedá. Zůstane tam, kam ho
+> skladník odložil, a drží si stav `poškozeno`.
 
 Kód se porovnává proti **seznamu 208 lokací** (`H1-I-06-00` až `H1-I-31-06`
 a `V1-H-01` až `V1-I-13`) — stejnému, jaký se tiskne v `lokace.html`. Neplatný
@@ -256,6 +286,33 @@ ze seznamu**.
 Proč dva kroky a ne jeden: při příjmu stojí skladník u auta a potřebuje hlavně
 odbavit doklad. Regály obchází až potom, s vozíkem. Jeden krok by ho nutil
 rozhodnout o místě dřív, než ví, kam se co vejde.
+
+### Historie: list `ROTACE_POHYBY`
+
+Zásoba ukazuje jen **stav teď**. Jakmile se přepíše, předchozí hodnota je pryč
+— a při reklamaci nebo inventuře je první otázka, kdo co kam dal a kdy.
+Proto každý krok skladníka nechá řádek v listu **`ROTACE_POHYBY`**:
+
+`Čas | Akce | Sklad | Klíč | ID stroje | Název | PP | Doklad | Lokace z | Lokace na | Stav po akci | Kdo | Poznámka`
+
+Akce: **PŘÍJEM**, **ZASKLADNĚNÍ**, **ZÁVADA**, **VÝDEJ**.
+
+> ⚠ **Vlastní list, ne WMS `POHYBY`.** Do toho zapisuje WMS a dva zapisovatelé
+> nad jedním listem = rozsypaná historie. Robot se podle `ROTACE_POHYBY`
+> nerozhoduje, jen se tam zapisuje. Když zápis selže, práce skladníka
+> pokračuje a chyba jde do `ROTACE_LOG` — stroj na autě je důležitější
+> než řádek v tabulce.
+
+Přehled: spustit `prehledPohybu()`.
+
+### Stavy v `ZASOBA_CS`
+
+| Stav | Co znamená | K výdeji |
+|---|---|---|
+| `přijato` | na CS, odloženo na hrubé lokaci, bez regálu | ne |
+| `na skladě` | zaskladněno na regále | **ano** |
+| `poškozeno` | přijelo s vadou, jen evidence | ne |
+| `vydáno` | odjelo na pobočku | ne |
 
 ### Příslušenství v zásobě
 

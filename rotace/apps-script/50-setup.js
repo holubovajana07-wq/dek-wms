@@ -42,12 +42,24 @@ function nastavTabulku() {
   }
 
   zalozList_(ss, LIST_ZAVADY, ZAVADY_HLAVICKA);
+  zalozList_(ss, LIST_POHYBY_ROTACE, POHYBY_HLAVICKA);
   zalozList_(ss, LIST_LOG, ['Čas', 'Akce', 'Klíč', 'Výsledek', 'Poznámka']);
+
+  // List LOKACE patří WMS. Rotace mu přidává sloupec Sklad na konec, aby měl
+  // každý sklad svoje hrubé lokace. Řádky, které tam už jsou, patří CS2.
+  try {
+    const doplneno = doplnSkladDoLokaci_();
+    Logger.log('List ' + LIST_LOKACE + ': sloupec Sklad připravený' +
+      (doplneno ? ', doplněno S096 u ' + doplneno + ' řádků' : ''));
+  } catch (err) {
+    Logger.log('⚠ ' + err.message);
+  }
   zalozList_(ss, LIST_CONTROL, ['Klíč', 'Hodnota']);
 
   SpreadsheetApp.flush();
   Logger.log('Listy připravené: ' +
-    [LIST_ROTACE, LIST_ZASOBA, LIST_ZAVADY, LIST_LOG, LIST_CONTROL].join(', '));
+    [LIST_ROTACE, LIST_ZASOBA, LIST_ZAVADY, LIST_POHYBY_ROTACE,
+     LIST_LOG, LIST_CONTROL].join(', '));
 }
 
 function zalozList_(ss, nazev, hlavicka) {
@@ -204,7 +216,8 @@ function kontrolaNastaveni() {
   try {
     const ss = tabulka_();
     zpravy.push('Tabulka: ' + ss.getName());
-    [LIST_ROTACE, LIST_ZASOBA, LIST_ZAVADY, LIST_LOG, LIST_CONTROL, LIST_UZIVATELE].forEach(nazev => {
+    [LIST_ROTACE, LIST_ZASOBA, LIST_ZAVADY, LIST_POHYBY_ROTACE, LIST_LOKACE,
+     LIST_LOG, LIST_CONTROL, LIST_UZIVATELE].forEach(nazev => {
       zpravy.push('List ' + nazev + ': ' + (ss.getSheetByName(nazev) ? 'je' : '❌ chybí'));
     });
     zpravy.push('Strojů v zásobě: ' + Math.max(0, list_(LIST_ZASOBA).getLastRow() - 1));
