@@ -377,10 +377,23 @@ function tscTest7Akce() {
     });
     const popis = odpoved.getContentText();
 
-    const jmennyProstor = popis.match(/<Schema[^>]*Namespace="([^"]+)"/);
-    radky.push('Jmenný prostor: ' + (jmennyProstor ? jmennyProstor[1] : '(nenalezen)'));
-
     const kde = popis.indexOf('<Action Name="Patch"');
+
+    // Schémat může být v metadatech víc. Platí to, ve kterém akce
+    // doopravdy leží – tedy poslední otevřené před její definicí.
+    const vsechna = [];
+    const hledac = /<Schema[^>]*Namespace="([^"]+)"/g;
+    let nalez;
+    while ((nalez = hledac.exec(popis)) !== null) {
+      vsechna.push({ jmeno: nalez[1], kde: nalez.index });
+    }
+    radky.push('Schémata: ' + vsechna.map(s => s.jmeno).join(', '));
+
+    const sveho = vsechna.filter(s => kde === -1 || s.kde < kde).pop();
+    radky.push('Akce Patch leží ve schématu: ' + (sveho ? sveho.jmeno : '(nenalezeno)'));
+    radky.push('Volá se tedy: POST /Reservation(<id>)/' +
+      (sveho ? sveho.jmeno : '?') + '.Patch');
+
     if (kde === -1) {
       radky.push('❌ Akce Patch v metadatech není.');
       return testTscVypis_(radky);
@@ -407,6 +420,58 @@ function tscTest7Akce() {
     radky.push(parametry.indexOf('Note') !== -1
       ? '✅ Note mezi parametry JE – poznámka se zapíše touhle akcí.'
       : '⚠ Note mezi parametry NENÍ – poznámka se bude muset zapsat jinudy.');
+
+  } catch (err) {
+    radky.push('❌ ' + err.message);
+  }
+
+  return testTscVypis_(radky);
+}
+
+// ------------------------------------------------------------
+// 8. Kterou adresou a kterým slovesem – bezpečná zkouška
+// ------------------------------------------------------------
+// Akce existuje a Note bere, ale POST na ni vrací 404 / 405. Zbývá
+// vyzkoušet kombinace adresy a slovesa.
+//
+// ⚠ Je to zkouška zápisu, ale zapisuje se **stejná poznámka, jaká
+// tam už je**. I kdyby některá kombinace prošla, v rezervaci se nic
+// nezmění. Proto se tím dá bezpečně hledat i v ostrém systému.
+
+function tscTest8Slovesa() {
+  const radky = ['=== 8. ČÍM SE DÁ ZAPSAT ==='];
+
+  if (!TEST_TSC_REZERVACE) {
+    radky.push('❌ Není vyplněné TEST_TSC_REZERVACE.');
+    return testTscVypis_(radky);
+  }
+
+  try {
+    const stavajici = String(tscCtiRezervaci_(TEST_TSC_REZERVACE).Note || '');
+    radky.push('Rezervace: ' + TEST_TSC_REZERVACE);
+    radky.push('Posílá se zpátky tatáž poznámka, takže se nic nezmění.');
+    radky.push('');
+
+    const zaklad = '/Reservation(' + TEST_TSC_REZERVACE + ')';
+    const adresy = [
+      zaklad + '/' + TSC_JMENNY_PROSTOR + '.Patch',
+      zaklad + '/Patch',
+      zaklad
+    ];
+    const slovesa = ['post', 'patch', 'put'];
+
+    adresy.forEach(adresa => {
+      slovesa.forEach(sloveso => {
+        const kod = tscZkusZapis_({ cesta: adresa, metoda: sloveso }, stavajici);
+        const znacka = (kod >= 200 && kod < 300) ? '✅' : '  ';
+        radky.push(znacka + ' ' + sloveso.toUpperCase().padEnd(6) +
+          adresa.replace(zaklad, '…') + ' → ' + kod);
+      });
+    });
+
+    radky.push('');
+    radky.push('404 = adresa neexistuje, 405 = adresa je, ale sloveso ne.');
+    radky.push('Pošli mi výpis, podle něj se zápis nastaví natvrdo.');
 
   } catch (err) {
     radky.push('❌ ' + err.message);
