@@ -77,7 +77,11 @@ function tscGet_(cesta) {
     CacheService.getScriptCache().remove('TSC_TOKEN');
     return tscGet_(cesta);
   }
-  if (kod !== 200) throw new Error('TSC GET ' + cesta + ' → ' + kod);
+  if (kod !== 200) {
+    // Důvod od TSC je v těle. Bez něj se u 400 jen hádá, co se mu nelíbí.
+    throw new Error('TSC GET ' + cesta + ' → ' + kod + ': ' +
+      odpoved.getContentText().replace(/\s+/g, ' ').slice(0, 300));
+  }
 
   return JSON.parse(odpoved.getContentText());
 }
@@ -92,17 +96,30 @@ function tscRozsahDne_(datum) {
 }
 
 /**
+ * Rezervace jednoho dne.
+ *
+ * ⚠ Filtr se MUSÍ zakódovat. Časová značka končí offsetem `+01:00`
+ * a `+` v adrese znamená mezeru – TSC pak dostane `00:00:00 01:00`
+ * a odpoví 400. Stálo to jedno odpoledne, tak ať to tu stojí napsané.
+ */
+function tscRezervaceDne_(datum) {
+  const kdy = tscRozsahDne_(datum);
+  const filtr = 'Start ge ' + kdy.od + ' and Start lt ' + kdy.do;
+
+  return tscGet_('/Reservation?$filter=' + encodeURIComponent(filtr) +
+    '&$orderby=Start&$top=200').value || [];
+}
+
+/**
  * Najde rezervaci dne, která veze na zadanou pobočku.
  *
  * Pobočky jsou v `ReservationDelivery.OrderNumber` jako `P200+P590`,
  * takže se hledá přes dodávky daného dne.
  */
 function tscNajdiRezervaci_(datum, pobocka) {
-  const kdy = tscRozsahDne_(datum);
   const kod = String(pobocka).toUpperCase().trim();
 
-  const rezervace = tscGet_('/Reservation?$filter=Start ge ' + kdy.od +
-    ' and Start lt ' + kdy.do + '&$orderby=Start&$top=200').value || [];
+  const rezervace = tscRezervaceDne_(datum);
   if (!rezervace.length) return null;
 
   // Dotazy po 15 ID – delší URL TSC odmítá.

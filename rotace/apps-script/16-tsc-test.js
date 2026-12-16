@@ -17,7 +17,7 @@
 const TEST_TSC_DEN = '';
 
 /** Pobočka, na kterou by rotace jela. */
-const TEST_TSC_POBOCKA = 'P130';
+const TEST_TSC_POBOCKA = 'P810';
 
 /** ID stroje, které se objeví v poznámce. */
 const TEST_TSC_STROJ = '5DA1';
@@ -88,9 +88,7 @@ function tscTest2Rezervace() {
     Utilities.formatDate(datum, Session.getScriptTimeZone(), 'd.M.yyyy') + ' ==='];
 
   try {
-    const kdy = tscRozsahDne_(datum);
-    const rezervace = tscGet_('/Reservation?$filter=Start ge ' + kdy.od +
-      ' and Start lt ' + kdy.do + '&$orderby=Start&$top=200').value || [];
+    const rezervace = tscRezervaceDne_(datum);
 
     radky.push('Rezervací ten den: ' + rezervace.length);
     if (!rezervace.length) {
