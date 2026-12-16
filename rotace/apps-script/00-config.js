@@ -43,6 +43,8 @@ const LIST_CONTROL = 'ROTACE_CONTROL';
 
 // Stavy řádku v listu ROTACE
 const STAV_NOVY = 'nový';
+// Požadavek nejdřív čeká na vychystání, teprve vyskladněním jde na nakládku.
+const STAV_V_PRIPRAVE = 'v přípravě';
 const STAV_K_VYDEJI = 'k výdeji';
 const STAV_NALOZENO = 'naloženo (čeká PSP)';
 const STAV_UZAVRENO = 'uzavřeno';

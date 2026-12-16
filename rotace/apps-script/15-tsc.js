@@ -1,0 +1,214 @@
+// ============================================================
+// Poznámka na rezervaci v TSC (Time Slot Control)
+// ============================================================
+// Když přijde požadavek na rotaci, dispečink to musí vidět u rezervace,
+// která na pobočku pojede – jinak se urgent dozví až od skladníka u rampy.
+//
+// Formát poznámky držíme stejný, jaký používá appka TSC Dispečer, aby se to
+// v poli Poznámka nemlátilo:
+//
+//   segmenty oddělené ` // `
+//   urgent = `{pobočka} {kategorie} {text}`, kategorie pro nás `Půjčovna`
+//   třeba:  `P130 Půjčovna rotace 9JT9`
+//
+// Do textu dáváme ID stroje, ne jeho název. Název je dlouhý a dva podobné
+// stroje se v něm pletou; čtyřznakové ID je jednoznačné.
+//
+// ⚠ TSC JE OSTRÝ SYSTÉM. Tenhle robot je zkušební, takže zápis je ve
+// výchozím stavu VYPNUTÝ: jen se zaloguje, co by se zapsalo. Zapne se až
+// vlastností skriptu `TSC_ZAPIS` = `ANO`.
+//
+// Přihlašovací údaje patří do vlastností skriptu `TSC_USERNAME`
+// a `TSC_PASSWORD` – do repozitáře nikdy.
+//
+// Popis API: AI OS → 02_datove-zdroje/tsc-api.md, 10_doprava/tsc/rezervace-dispecer.md
+
+const TSC_TENANT = 'DEK-CENTRALNISKLAD';
+const TSC_API_V1 = 'https://api.timeslotcontrol.com/odata/v1/' + TSC_TENANT;
+const TSC_TOKEN_URL = 'https://api.timeslotcontrol.com/v1/' + TSC_TENANT + '/Token';
+const TSC_KATEGORIE = 'Půjčovna';
+const TSC_ODDELOVAC = ' // ';
+
+/** Zapisuje se doopravdy, nebo se jen zkouší nanečisto? */
+function tscZapisujeme_() {
+  return String(vlastnost_('TSC_ZAPIS') || '').toUpperCase().trim() === 'ANO';
+}
+
+/** Token se drží 25 minut, ať se nepřihlašujeme při každém požadavku. */
+function tscToken_() {
+  const cache = CacheService.getScriptCache();
+  const ulozeny = cache.get('TSC_TOKEN');
+  if (ulozeny) return ulozeny;
+
+  const jmeno = vlastnost_('TSC_USERNAME');
+  const heslo = vlastnost_('TSC_PASSWORD');
+  if (!jmeno || !heslo) {
+    throw new Error('Chybí vlastnosti TSC_USERNAME / TSC_PASSWORD.');
+  }
+
+  const odpoved = UrlFetchApp.fetch(TSC_TOKEN_URL, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({ username: jmeno, password: heslo }),
+    muteHttpExceptions: true
+  });
+
+  if (odpoved.getResponseCode() !== 200) {
+    throw new Error('TSC přihlášení selhalo (' + odpoved.getResponseCode() + ').');
+  }
+
+  const token = JSON.parse(odpoved.getContentText()).token;
+  if (!token) throw new Error('TSC nevrátilo token.');
+
+  cache.put('TSC_TOKEN', token, 25 * 60);
+  return token;
+}
+
+function tscGet_(cesta) {
+  const odpoved = UrlFetchApp.fetch(TSC_API_V1 + cesta, {
+    method: 'get',
+    headers: { Authorization: 'Bearer ' + tscToken_() },
+    muteHttpExceptions: true
+  });
+
+  const kod = odpoved.getResponseCode();
+  if (kod === 401) {
+    // Token vypršel dřív, než jsme čekali – zahodit a zkusit jednou znovu.
+    CacheService.getScriptCache().remove('TSC_TOKEN');
+    return tscGet_(cesta);
+  }
+  if (kod !== 200) throw new Error('TSC GET ' + cesta + ' → ' + kod);
+
+  return JSON.parse(odpoved.getContentText());
+}
+
+/** Den jako rozsah s explicitním offsetem – TSC bez něj filtry neplní správně. */
+function tscRozsahDne_(datum) {
+  const zona = Session.getScriptTimeZone();
+  const od = Utilities.formatDate(datum, zona, "yyyy-MM-dd'T'00:00:00XXX");
+  const den = new Date(datum.getTime() + 24 * 60 * 60 * 1000);
+  const doKdy = Utilities.formatDate(den, zona, "yyyy-MM-dd'T'00:00:00XXX");
+  return { od: od, do: doKdy };
+}
+
+/**
+ * Najde rezervaci dne, která veze na zadanou pobočku.
+ *
+ * Pobočky jsou v `ReservationDelivery.OrderNumber` jako `P200+P590`,
+ * takže se hledá přes dodávky daného dne.
+ */
+function tscNajdiRezervaci_(datum, pobocka) {
+  const kdy = tscRozsahDne_(datum);
+  const kod = String(pobocka).toUpperCase().trim();
+
+  const rezervace = tscGet_('/Reservation?$filter=Start ge ' + kdy.od +
+    ' and Start lt ' + kdy.do + '&$orderby=Start&$top=200').value || [];
+  if (!rezervace.length) return null;
+
+  // Dotazy po 15 ID – delší URL TSC odmítá.
+  for (let i = 0; i < rezervace.length; i += 15) {
+    const davka = rezervace.slice(i, i + 15);
+    const filtr = davka.map(r => 'ReservationId eq ' + r.Id).join(' or ');
+    const dodavky = tscGet_('/ReservationDelivery?$filter=' + encodeURIComponent(filtr)).value || [];
+
+    for (let j = 0; j < dodavky.length; j++) {
+      const pobocky = String(dodavky[j].OrderNumber || '').toUpperCase();
+      // Hledá se celý kód, ne kus – P20 nesmí sednout na P200.
+      if (pobocky.split(/[^A-Z0-9]+/).indexOf(kod) !== -1) {
+        const nalezena = davka.filter(r => r.Id === dodavky[j].ReservationId)[0];
+        if (nalezena) return nalezena;
+      }
+    }
+  }
+
+  return null;
+}
+
+/** Přidá urgent segment do poznámky, aniž by přepsal, co tam už je. */
+function tscSlozPoznamku_(stavajici, segment) {
+  const text = String(stavajici || '').trim();
+  if (!text) return segment;
+  if (text.indexOf(segment) !== -1) return text;   // už tam je, nezdvojovat
+  return text + TSC_ODDELOVAC + segment;
+}
+
+/**
+ * Hlavní vstup: k rezervaci na pobočku přidat poznámku o rotaci.
+ * Volá se při zápisu požadavku do tabulky.
+ *
+ * Nikdy nevyhazuje chybu ven – rotace nesmí spadnout na tom, že TSC
+ * neodpovídá. Co se stalo, se vždy zapíše do logu.
+ */
+function tscPoznamkaKRotaci_(id, pobocka, stroj, nakladka) {
+  const segment = String(pobocka).toUpperCase().trim() + ' ' + TSC_KATEGORIE +
+    ' rotace ' + String(stroj).toUpperCase().trim();
+
+  try {
+    if (!vlastnost_('TSC_USERNAME')) {
+      log_('TSC POZNÁMKA', id, 'PŘESKOČENO',
+        'Nejsou nastavené TSC_USERNAME / TSC_PASSWORD. Zapsalo by se: ' + segment);
+      return;
+    }
+
+    const datum = nakladka instanceof Date ? nakladka : new Date(String(nakladka).replace(' ', 'T'));
+    if (isNaN(datum)) {
+      log_('TSC POZNÁMKA', id, 'CHYBA', 'Nečitelný termín nakládky: ' + nakladka);
+      return;
+    }
+
+    const rezervace = tscNajdiRezervaci_(datum, pobocka);
+    if (!rezervace) {
+      log_('TSC POZNÁMKA', id, 'NENALEZENO',
+        'Na ' + Utilities.formatDate(datum, Session.getScriptTimeZone(), 'd.M.yyyy') +
+        ' není rezervace na ' + pobocka + '. Zapsalo by se: ' + segment);
+      return;
+    }
+
+    const nova = tscSlozPoznamku_(rezervace.Note, segment);
+    if (nova === rezervace.Note) {
+      log_('TSC POZNÁMKA', id, 'OK', 'Poznámka už tam byla.');
+      return;
+    }
+
+    if (!tscZapisujeme_()) {
+      log_('TSC POZNÁMKA', id, 'NANEČISTO',
+        'Rezervace ' + rezervace.Id + ' | zapsalo by se: ' + nova +
+        ' | zapnout vlastností TSC_ZAPIS = ANO');
+      return;
+    }
+
+    tscZapisPoznamku_(rezervace.Id, nova);
+    log_('TSC POZNÁMKA', id, 'OK', 'Rezervace ' + rezervace.Id + ': ' + segment);
+
+  } catch (err) {
+    // TSC je cizí systém. Když nejede, rotace jede dál.
+    log_('TSC POZNÁMKA', id, 'CHYBA', err.message + ' | zapsalo by se: ' + segment);
+  }
+}
+
+/**
+ * Zápis poznámky. OData v1 je pro zápis rezervací záměrně omezené –
+ * Note je ale jedno z mála polí, které PATCH pustí dovnitř.
+ */
+function tscZapisPoznamku_(idRezervace, poznamka) {
+  const odpoved = UrlFetchApp.fetch(TSC_API_V1 + '/Reservation(' + idRezervace + ')', {
+    method: 'patch',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + tscToken_() },
+    payload: JSON.stringify({ Note: poznamka }),
+    muteHttpExceptions: true
+  });
+
+  const kod = odpoved.getResponseCode();
+  if (kod < 200 || kod >= 300) {
+    throw new Error('TSC PATCH poznámky → ' + kod + ': ' + odpoved.getContentText().slice(0, 200));
+  }
+}
+
+/** Zkouška nanečisto: najde rezervaci a ukáže, co by se zapsalo. */
+function zkusTscPoznamku() {
+  const zitra = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  Logger.log('Zápis zapnutý: ' + (tscZapisujeme_() ? 'ANO' : 'ne – jen nanečisto'));
+  tscPoznamkaKRotaci_('ZKOUSKA', 'P130', 'TEST', zitra);
+  Logger.log('Výsledek je v listu ' + LIST_LOG + '.');
+}

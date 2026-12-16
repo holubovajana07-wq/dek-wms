@@ -110,7 +110,7 @@
 
 <script src="konfigurace.js"></script>
 <script>
-const VERZE = '3.2';
+const VERZE = '3.3';
 
 let stav = {
   url: (typeof ROTACE_URL !== 'undefined' && ROTACE_URL) ? ROTACE_URL : '',
@@ -129,7 +129,10 @@ let stav = {
   hrubeLokace: [],    // nabídka z listu LOKACE pro můj sklad
   zaskladneni: [],    // doklady čekající na regál
   zDoklad: null,      // doklad otevřený v zaskladnění
-  zPolozka: null      // položka, které se zadává regál
+  zPolozka: null,     // položka, které se zadává regál
+  priprava: [],       // co čeká na vychystání
+  pPolozka: null,     // požadavek otevřený v přípravě
+  pOdesli: null       // co se má stát po výběru „kam jsi to přichystal"
 };
 
 // ---------- lišta ----------
@@ -139,6 +142,7 @@ let stav = {
 const ZALOZKY = [
   { kod:'prijem',      nazev:'Příjem',      otevri:function(){ obrazovkaPrijem(); } },
   { kod:'zaskladneni', nazev:'Zaskladnění', otevri:function(){ nactiZaskladneni(); } },
+  { kod:'priprava',    nazev:'Příprava',    otevri:function(){ nactiPripravu(); } },
   { kod:'vydej',       nazev:'Výdej',       otevri:function(){ nactiSeznam(); } }
 ];
 
@@ -1177,6 +1181,249 @@ async function odesliZaskladneni(lokace){
     nactiZaskladneni(
       (data.stroj || stav.zPolozka.nazev || 'Položka') + ' zaskladněna na ' + data.lokace + '.',
       'ok');
+  }catch(err){
+    document.getElementById('spodek').classList.add('skryty');
+    document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
+  }
+}
+
+// ============================================================
+// PŘÍPRAVA
+// ============================================================
+// Požadavek z helpdesku sem spadne ve stavu „v přípravě". Skladník vidí,
+// co má vychystat, seřazené podle pobočky, i s regálem, kde stroj leží.
+//
+// Vyskladnění je dvojí potvrzení: naskenuje STROJ (držím ten správný kus)
+// a LOKACI (a beru ho ze správného regálu). Pak vybere, KAM ho přichystal,
+// aby nakládka věděla, kde si ho vyzvednout.
+//
+// Po vyskladnění požadavek z přípravy zmizí a objeví se ve Výdeji
+// jako červený urgent.
+
+async function nactiPripravu(zprava, typZpravy){
+  if(!prihlasen()){ obrazovkaSklad('Přihlášení vypršelo, přihlas se znovu.'); return; }
+
+  stav.pPolozka = null;
+
+  hlavicka('Příprava', stav.sklad);
+  document.getElementById('obsah').innerHTML = '<div class="prazdno">Načítám…</div>';
+  ukazListy('priprava');
+
+  try{
+    const data = await zavolej('priprava', {});
+    stav.priprava = data.polozky || [];
+    vykresliPripravu(zprava, typZpravy);
+  }catch(err){
+    if(/ihlá|ihlas/.test(err.message)){ odhlas(); return; }
+    document.getElementById('obsah').innerHTML =
+      pruh('chyba', err.message) +
+      '<button class="vedlejsi" onclick="nactiPripravu()">Zkusit znovu</button>';
+  }
+}
+
+function vykresliPripravu(zprava, typZpravy){
+  hlavicka('Příprava', stav.sklad);
+
+  let html = zprava ? pruh(typZpravy || 'ok', zprava) : '';
+
+  if(!stav.priprava.length){
+    html += '<div class="prazdno">Nic k vychystání.</div>';
+  }else{
+    html += '<div class="oddelovac">K vychystání — ' + stav.priprava.length +
+            '<br><span class="popisek">seřazeno podle pobočky</span></div>';
+
+    stav.priprava.forEach(function(p, index){
+      html +=
+        '<div class="karta prio" data-priprava="'+index+'">' +
+          '<div class="udaj">NA POBOČKU: '+h(p.pobocka)+'</div>' +
+          '<div class="velke">'+h(p.stroj)+'</div>' +
+          '<div class="nazev">'+h(p.nazev || p.psk)+'</div>' +
+          '<div class="radek"><span class="popisek">lokace</span><strong>'+h(p.lokace || '—')+'</strong></div>' +
+          '<div class="udaj'+(jePozde(p.nakladka)?' pozde':'')+'">NAKLÁDKA: ' +
+            h(formatNakladka(p.nakladka)) + '</div>' +
+          (p.prislusenstvi.length
+            ? '<div class="radek"><span class="popisek">příslušenství</span><strong>'+p.prislusenstvi.length+'</strong></div>'
+            : '') +
+          (p.naSklade ? '' : pruh('pozor', 'Tenhle kus není volný ('+h(p.stav)+') – bude potřeba náhrada.')) +
+        '</div>';
+    });
+  }
+
+  html += '<button class="vedlejsi" onclick="nactiPripravu()">Obnovit</button>';
+
+  document.getElementById('obsah').innerHTML = html;
+  ukazListy('priprava');
+
+  document.querySelectorAll('[data-priprava]').forEach(function(karta){
+    karta.addEventListener('click', function(){
+      obrazovkaVyskladneni(Number(karta.getAttribute('data-priprava')), true);
+    });
+  });
+}
+
+function obrazovkaVyskladneni(index, zDoteku){
+  const p = stav.priprava[index];
+  if(!p) return;
+  stav.pPolozka = p;
+
+  hlavicka('Vychystat ' + p.pobocka, stav.sklad);
+
+  let html =
+    '<div class="karta prio">' +
+      '<div class="udaj">NA POBOČKU: '+h(p.pobocka)+'</div>' +
+      '<div class="velke">'+h(p.stroj)+'</div>' +
+      '<div class="nazev">'+h(p.nazev || p.psk)+'</div>' +
+      '<div class="radek"><span class="popisek">leží na</span><strong>'+h(p.lokace || '—')+'</strong></div>' +
+    '</div>' +
+    '<div class="karta">' +
+      '<div class="popisek">1. naskenuj stroj</div>' +
+      '<input id="poleSken" autocomplete="off" placeholder="sken stroje">' +
+      '<div class="popisek" style="margin-top:12px">2. naskenuj lokaci, odkud ho bereš</div>' +
+      '<input id="poleLokace" autocomplete="off" placeholder="sken lokace">' +
+      '<button id="tlacitkoVyskladni">Vyskladnit</button>' +
+      '<button class="vedlejsi" onclick="vykresliPripravu()">Zpět</button>' +
+    '</div>';
+
+  if(p.prislusenstvi.length){
+    html += '<div class="oddelovac">Příslušenství z téhož dokladu — ' + p.prislusenstvi.length +
+            '<br><span class="popisek">vychystává se zvlášť, ID stroje nemá</span></div>';
+
+    p.prislusenstvi.forEach(function(a){
+      html +=
+        '<div class="karta bezny">' +
+          '<span class="odznak" style="background:#777">PŘÍSLUŠENSTVÍ</span>' +
+          '<div class="nazev">'+h(a.nazev || a.pp || a.klic)+'</div>' +
+          '<div class="radek"><span class="popisek">leží na</span><strong>'+h(a.lokace || '—')+'</strong></div>' +
+          '<button class="vedlejsi" data-prisl="'+h(a.klic)+'">Vyskladnit příslušenství</button>' +
+        '</div>';
+    });
+  }
+
+  document.getElementById('obsah').innerHTML = html;
+  ukazListy('priprava');
+
+  const pole = document.getElementById('poleSken');
+  if(zDoteku) pole.focus();
+
+  // Sken jen píše. Vyskladnění je zásah do zásoby, potvrzuje ho skladník.
+  [pole, document.getElementById('poleLokace')].forEach(function(vstup){
+    vstup.addEventListener('keydown', function(e){
+      if(e.key === 'Enter'){ e.preventDefault(); }
+    });
+  });
+
+  document.getElementById('tlacitkoVyskladni').addEventListener('click', function(){
+    const stroj = pole.value.trim().toUpperCase();
+    const lokace = document.getElementById('poleLokace').value.trim().toUpperCase();
+
+    if(!stroj || !lokace){
+      document.getElementById('obsah').insertAdjacentHTML('afterbegin',
+        pruh('chyba', 'Naskenuj stroj i lokaci – obojí je potvrzení, že bereš ten správný kus.'));
+      return;
+    }
+
+    obrazovkaPrichystano('Kam jsi stroj přichystal', function(kam){
+      return zavolej('vyskladni', {
+        id: stav.pPolozka.id, stroj: stroj, lokace: lokace, prichystano: kam
+      });
+    });
+  });
+
+  document.querySelectorAll('[data-prisl]').forEach(function(tlacitko){
+    tlacitko.addEventListener('click', function(){
+      obrazovkaLokacePrislusenstvi(tlacitko.getAttribute('data-prisl'));
+    });
+  });
+}
+
+function obrazovkaLokacePrislusenstvi(klic){
+  const a = (stav.pPolozka.prislusenstvi || []).filter(function(x){ return x.klic === klic; })[0];
+  if(!a) return;
+
+  hlavicka('Příslušenství', stav.sklad);
+  document.getElementById('obsah').innerHTML =
+    '<div class="karta prio">' +
+      '<span class="odznak" style="background:#777">PŘÍSLUŠENSTVÍ</span>' +
+      '<div class="nazev">'+h(a.nazev || a.pp || a.klic)+'</div>' +
+      '<div class="radek"><span class="popisek">leží na</span><strong>'+h(a.lokace || '—')+'</strong></div>' +
+    '</div>' +
+    '<div class="karta">' +
+      '<div class="popisek">naskenuj lokaci, odkud ho bereš</div>' +
+      '<input id="poleSken" autocomplete="off" placeholder="sken lokace">' +
+      '<button id="tlacitkoDal">Pokračovat</button>' +
+      '<button class="vedlejsi" onclick="obrazovkaVyskladneni(stav.priprava.indexOf(stav.pPolozka), true)">Zpět</button>' +
+    '</div>';
+  ukazListy('priprava');
+
+  const pole = document.getElementById('poleSken');
+  pole.focus();
+  pole.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); }
+  });
+
+  document.getElementById('tlacitkoDal').addEventListener('click', function(){
+    const lokace = pole.value.trim().toUpperCase();
+    if(!lokace){
+      document.getElementById('obsah').insertAdjacentHTML('afterbegin',
+        pruh('chyba', 'Naskenuj lokaci.'));
+      return;
+    }
+    obrazovkaPrichystano('Kam jsi příslušenství přichystal', function(kam){
+      return zavolej('vyskladniPrisl', { klic: klic, lokace: lokace, prichystano: kam });
+    });
+  });
+}
+
+/** Výběr hrubé lokace, kam se vychystané zboží odstavilo k nakládce. */
+async function obrazovkaPrichystano(nadpis, odesli){
+  stav.pOdesli = odesli;
+
+  hlavicka(nadpis, stav.sklad);
+  document.getElementById('obsah').innerHTML = '<div class="prazdno">Načítám lokace…</div>';
+  ukazListy('priprava');
+
+  let lokace;
+  try{
+    lokace = await nactiHrubeLokace();
+  }catch(err){
+    vykresliPripravu(err.message, 'chyba');
+    return;
+  }
+
+  let html = '<div class="oddelovac">' + h(nadpis) +
+             '<br><span class="popisek">podle toho tě najde nakládka</span></div>';
+
+  if(!lokace.length){
+    html += pruh('chyba', 'Pro sklad ' + stav.sklad + ' nejsou v tabulce žádné lokace.');
+  }else{
+    html += '<div class="mrizka-lokaci">' +
+            lokace.map(function(kod){
+              return '<button class="vedlejsi lokace-volba" data-lokace="'+h(kod)+'">'+h(kod)+'</button>';
+            }).join('') +
+            '</div>';
+  }
+
+  html += '<button class="vedlejsi" onclick="vykresliPripravu()">Zrušit</button>';
+
+  document.getElementById('obsah').innerHTML = html;
+  ukazListy('priprava');
+
+  document.querySelectorAll('.lokace-volba').forEach(function(tlacitko){
+    tlacitko.addEventListener('click', function(){
+      odesliVyskladneni(tlacitko.getAttribute('data-lokace'));
+    });
+  });
+}
+
+async function odesliVyskladneni(kam){
+  document.getElementById('spodek').classList.remove('skryty');
+  document.getElementById('spodek').innerHTML = '<button disabled>Ukládám…</button>';
+
+  try{
+    const data = await stav.pOdesli(kam);
+    document.getElementById('spodek').classList.add('skryty');
+    nactiPripravu(data.zprava +
+      (data.nahrada ? ' Náhrada za ' + data.pozadovany + '.' : ''), 'ok');
   }catch(err){
     document.getElementById('spodek').classList.add('skryty');
     document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));

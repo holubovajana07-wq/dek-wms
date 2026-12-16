@@ -13,7 +13,7 @@ function nastavTabulku() {
     'ID požadavku', 'Ticket', 'Přijato', 'Sklad', 'Pobočka',
     'ID stroje požadované', 'PSK', 'Název položky', 'Nakládka plán', 'Stav',
     'ID stroje skutečné', 'Lokace', 'WMS výdej', 'PSP', 'Uzavřeno',
-    'Poznámka', 'Režim', 'Odpověď na'
+    'Poznámka', 'Režim', 'Odpověď na', 'Přichystáno na', 'Vyskladněno'
   ];
   const listRotace = zalozList_(ss, LIST_ROTACE, hlavickaRotace);
 

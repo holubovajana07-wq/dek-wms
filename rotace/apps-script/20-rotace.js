@@ -7,9 +7,11 @@ const SL = {   // sloupce listu ROTACE (1 = A)
   ID: 1, TICKET: 2, PRIJATO: 3, SKLAD: 4, POBOCKA: 5,
   STROJ_POZ: 6, PSK: 7, NAZEV: 8, NAKLADKA: 9, STAV: 10,
   STROJ_SKUT: 11, LOKACE: 12, VYDEJ: 13, PSP: 14, UZAVRENO: 15,
-  POZNAMKA: 16, REZIM: 17, ODPOVED_NA: 18
+  POZNAMKA: 16, REZIM: 17, ODPOVED_NA: 18,
+  // Příprava: kam skladník stroj přichystal a kdy ho vyskladnil.
+  PRICHYSTANO: 19, PRIPRAVENO: 20
 };
-const SL_POCET = 18;
+const SL_POCET = 20;
 
 /**
  * Rozebere blok klíč: hodnota z těla požadavku.
@@ -207,11 +209,14 @@ function zapisPozadavek_(pole, ticketId) {
     String(pole['psk']).toUpperCase(),
     pole['nazev'] || '',
     pole['nakladka'],
-    STAV_K_VYDEJI,
+    // Nově požadavek NEJDE rovnou na nakládku. Nejdřív ho musí skladník
+    // vychystat – teprve vyskladněním se překlopí na „k výdeji".
+    STAV_V_PRIPRAVE,
     '', '', '', '', '',
     '',
     (pole['rezim'] || 'OSTRY').toUpperCase(),
-    pole['odpoved na'] || ''      // adresa aplikace půjčovny, chodí jí kopie
+    pole['odpoved na'] || '',     // adresa aplikace půjčovny, chodí jí kopie
+    '', ''                        // přichystáno kam, kdy vyskladněno
   ];
 
   const cilovy = radek || list.getLastRow() + 1;
@@ -221,6 +226,10 @@ function zapisPozadavek_(pole, ticketId) {
 
   log_(radek ? 'ZMĚNA' : 'NOVÝ POŽADAVEK', id, 'OK',
     pole['sklad'] + ' → ' + pole['pobocka'] + ', stroj ' + pole['id stroje']);
+
+  // Dispečink musí u rezervace vidět, že na pobočku jede urgent z půjčovny.
+  // Nikdy to nesmí shodit zápis požadavku – TSC je cizí systém.
+  tscPoznamkaKRotaci_(id, pole['pobocka'], pole['id stroje'], pole['nakladka']);
 
   odpovezPrijato_(ticketId, id, pole);
   presunDoFrontyRotace_(ticketId, id);
@@ -336,7 +345,7 @@ function prekontrolujDostupnost() {
   let problemu = 0, zkontrolovano = 0;
 
   stavy.forEach((hodnota, index) => {
-    if (hodnota[0] !== STAV_K_VYDEJI) return;
+    if (hodnota[0] !== STAV_K_VYDEJI && hodnota[0] !== STAV_V_PRIPRAVE) return;
     zkontrolovano++;
     if (zkontrolujDostupnost_(list, index + 2)) problemu++;
   });
@@ -348,7 +357,8 @@ function prekontrolujDostupnost() {
 function obarviRadek_(list, radek) {
   const stav = list.getRange(radek, SL.STAV).getValue();
   const barvy = {};
-  barvy[STAV_K_VYDEJI] = '#fff2cc';   // žlutá – čeká na skladníka
+  barvy[STAV_V_PRIPRAVE] = '#cfe2f3'; // modrá – čeká na vychystání
+  barvy[STAV_K_VYDEJI] = '#fff2cc';   // žlutá – přichystáno, čeká na nakládku
   barvy[STAV_NALOZENO] = '#f4cccc';   // červená – naloženo, čeká PSP
   barvy[STAV_UZAVRENO] = '#d9ead3';   // zelená – hotovo
   barvy[STAV_ZRUSENO] = '#efefef';

@@ -13,7 +13,7 @@ function doGet(e) {
       // Verzi zvyšovat při každé změně backendu – podle ní se pozná,
       // jestli je nasazená aktuální verze, nebo běží stará.
       case 'ping':
-        return json_({ ok: true, verze: '3.2', cas: new Date() });
+        return json_({ ok: true, verze: '3.3', cas: new Date() });
       case 'sklady':
         return json_({ ok: true, sklady: Object.keys(SKLADY).map(k => ({ kod: k, nazev: SKLADY[k] })) });
       case 'uzivatele':
@@ -36,6 +36,10 @@ function doGet(e) {
       case 'zavada': return json_(apiZavada_(p.psp, p.klic, p.lokace, p.popis, kdo));
       case 'lokace': return json_({ ok: true, lokace: lokaceProSklad_(kdo.sklad) });
       case 'kZaskladneni': return json_(apiKZaskladneni_(kdo));
+      case 'priprava': return json_({ ok: true, polozky: pripravaSeznam_(kdo.sklad), kdo: kdo });
+      case 'vyskladni': return json_(apiVyskladni_(p.id, p.stroj, p.lokace, p.prichystano, kdo));
+      case 'vyskladniPrisl':
+        return json_(apiVyskladniPrisl_(p.klic, p.lokace, p.prichystano, kdo));
       case 'zaskladni': return json_(apiZaskladni_(p.klic, p.lokace, kdo));
       default: return json_({ ok: false, chyba: 'Neznámá akce: ' + (p.action || '') });
     }
@@ -187,6 +191,47 @@ function apiZavada_(psp, klic, lokace, popis, kdo) {
       klic: vysledek.klic,
       stroj: vysledek.stroj,
       zprava: 'Závada nahlášená. Stroj je v evidenci jako poškozený, k výdeji se nenabídne.'
+    };
+  } finally {
+    zamek.releaseLock();
+  }
+}
+
+/** Vychystání stroje k rampě – dvojí sken a výběr, kam se přichystal. */
+function apiVyskladni_(id, stroj, lokace, prichystano, kdo) {
+  const zamek = LockService.getScriptLock();
+  if (!zamek.tryLock(15000)) throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
+
+  try {
+    const vysledek = pripravaVyskladni_(id, stroj, lokace, prichystano, kdo);
+    return {
+      ok: true,
+      id: vysledek.id,
+      stroj: vysledek.stroj,
+      nahrada: vysledek.nahrada,
+      pozadovany: vysledek.pozadovany,
+      prichystano: vysledek.prichystano,
+      zprava: 'Vyskladněno a přichystáno na ' + vysledek.prichystano +
+        '. Teď čeká na nakládku ve Výdeji.'
+    };
+  } finally {
+    zamek.releaseLock();
+  }
+}
+
+/** Vychystání příslušenství – bez skenu ID, to příslušenství nemá. */
+function apiVyskladniPrisl_(klic, lokace, prichystano, kdo) {
+  const zamek = LockService.getScriptLock();
+  if (!zamek.tryLock(15000)) throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
+
+  try {
+    const vysledek = pripravaVyskladniPrislusenstvi_(klic, lokace, prichystano, kdo);
+    return {
+      ok: true,
+      klic: vysledek.klic,
+      nazev: vysledek.nazev,
+      prichystano: vysledek.prichystano,
+      zprava: 'Příslušenství přichystáno na ' + vysledek.prichystano + '.'
     };
   } finally {
     zamek.releaseLock();

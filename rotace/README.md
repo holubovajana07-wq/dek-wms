@@ -58,6 +58,8 @@ Otevřít [projekt Rotace robot TEST](https://script.google.com/d/1CCD6VLK1s2B9E
 | `RT_TOKEN` | **zkopírovat z projektu `Půjčovna_skript`** (Nastavení projektu → Vlastnosti skriptu) |
 | `EMAIL_PSP` | adresa, kam chodí upozornění „stroj naložen, vystavit PSP" (víc adres oddělit čárkou) |
 | `EMAIL_ZAVADY` | adresa, kam chodí hlášení poškozených strojů z příjmu. Když chybí, použije se `EMAIL_PSP` |
+| `TSC_USERNAME` / `TSC_PASSWORD` | přihlášení do TSC, **zkopírovat z projektu TSC Dispečer**. Bez nich se poznámka na rezervaci jen zaloguje |
+| `TSC_ZAPIS` | `ANO` = psát do ostrého TSC. Cokoli jiného (i chybějící) = jen nanečisto do logu |
 
 > `ROTACE_TOKEN` se od verze 2.0 nepoužívá – nahradilo ho přihlašování skladníků.
 > Můžeš ho smazat. `ROTACE_SECRET` se vyrobí samo při prvním přihlášení.
@@ -194,15 +196,18 @@ Pět chybných PINů = pauza 5 minut.
 PIN se do čtečky nikdy neposílá – ověřuje se na serveru a zpátky jde jen
 podepsaný klíč, ve kterém je jméno, sklad a platnost.
 
-### Lišta: Příjem, Zaskladnění, Výdej
+### Lišta: Příjem, Zaskladnění, Příprava, Výdej
 
-Dole je lišta se záložkami — pořadí je cesta stroje skladem. **Příjem** zapíše,
-že zboží dorazilo. **Zaskladnění** mu dá regál. **Výdej** je prioritní nakládka.
+Dole je lišta se záložkami — pořadí je cesta stroje skladem:
+
+| Záložka | Co se děje | Stav potom |
+|---|---|---|
+| **Příjem** | zboží dorazilo, odloží se na hrubou lokaci | `přijato` |
+| **Zaskladnění** | naskenuje se regál | `na skladě` |
+| **Příprava** | vychystá se podle požadavku k rampě | požadavek `k výdeji` |
+| **Výdej** | naloží se na auto | `vydáno` |
+
 Na přihlašovací obrazovce lišta není.
-
-**Příprava** zatím na liště není — čeká se, až bude popsané, co má dělat.
-Až to bude jasné, přibude řádek v poli `ZALOZKY` v `index.html` a její
-obrazovka. Mrtvá záložka na čtečce nemá co dělat.
 
 ### Příjem jde podle dokladu
 
@@ -287,6 +292,53 @@ Proč dva kroky a ne jeden: při příjmu stojí skladník u auta a potřebuje h
 odbavit doklad. Regály obchází až potom, s vozíkem. Jeden krok by ho nutil
 rozhodnout o místě dřív, než ví, kam se co vejde.
 
+### Příprava: vychystat k rampě
+
+Požadavek z helpdesku se zapíše do listu `ROTACE` ve stavu **`v přípravě`** —
+**už nejde rovnou na nakládku**. Skladník ho vidí v záložce Příprava,
+**seřazené podle pobočky**, i s regálem, kde stroj leží.
+
+Vyskladnění je **dvojí potvrzení**:
+
+1. naskenuje **stroj** — držím v ruce ten správný kus,
+2. naskenuje **lokaci** — a beru ho ze správného regálu.
+
+Když se naskenovaná lokace neshoduje s tím, co má stroj v tabulce, aplikace
+zastaví. Radši o krok zpátky, než poslat pobočce jiný stroj.
+
+Pak vybere **kam ho přichystal** (hrubá lokace), aby nakládka věděla, kde si
+ho vyzvednout. Tím požadavek z Přípravy zmizí, překlopí se na `k výdeji`
+a objeví se ve Výdeji jako červený urgent.
+
+**Náhradní kus projde** — stejné pravidlo jako u výdeje: musí být ze stejné
+skupiny a ze stejného skladu. Zapíše se do sloupce „ID stroje skutečné".
+
+**Příslušenství** se vychystává zvlášť, pod strojem. Požadavek od půjčovny
+mluví jen o stroji, takže jediná vazba, kterou máme, je **doklad, na kterém
+stroj na CS přijel** — příslušenství ze stejného dokladu se nabídne k němu.
+ID stroje nemá, proto se u něj skenuje jen lokace.
+
+### Poznámka na rezervaci v TSC
+
+Jakmile se požadavek zapíše do tabulky, robot zkusí přidat poznámku
+k rezervaci, která na pobočku pojede — aby to dispečink viděl dřív,
+než mu to u rampy řekne skladník.
+
+Formát držíme stejný jako appka TSC Dispečer: segmenty oddělené ` // `,
+urgent jako `{pobočka} {kategorie} {text}` — pro nás tedy
+**`P130 Půjčovna rotace 9JT9`**. V textu je **ID stroje, ne název** — název
+je dlouhý a dva podobné stroje se v něm pletou.
+
+> ⚠ **TSC je ostrý systém, proto je zápis ve výchozím stavu vypnutý.**
+> Robot najde rezervaci a do `ROTACE_LOG` zapíše, co by napsal.
+> Doopravdy začne zapisovat až po nastavení `TSC_ZAPIS` = `ANO`.
+> Přihlášení patří do `TSC_USERNAME` / `TSC_PASSWORD`.
+
+Zkouška nanečisto: spustit `zkusTscPoznamku()`.
+
+Popis API je v AI OS: `02_datove-zdroje/tsc-api.md`
+a `10_doprava/tsc/rezervace-dispecer.md`.
+
 ### Historie: list `ROTACE_POHYBY`
 
 Zásoba ukazuje jen **stav teď**. Jakmile se přepíše, předchozí hodnota je pryč
@@ -313,6 +365,18 @@ Přehled: spustit `prehledPohybu()`.
 | `na skladě` | zaskladněno na regále | **ano** |
 | `poškozeno` | přijelo s vadou, jen evidence | ne |
 | `vydáno` | odjelo na pobočku | ne |
+
+Vychystaný stroj zůstává `na skladě` — pořád je na CS, jen leží u rampy
+místo v regále. Pozná se podle toho, že jeho požadavek je `k výdeji`.
+
+### Stavy požadavku v listu `ROTACE`
+
+| Stav | Kde ho skladník vidí |
+|---|---|
+| `v přípravě` | Příprava — čeká na vychystání |
+| `k výdeji` | Výdej — přichystáno, čeká na auto |
+| `naloženo (čeká PSP)` | nikde, čeká na SO |
+| `uzavřeno` / `zrušeno` / `nesplněno` | nikde |
 
 ### Příslušenství v zásobě
 
