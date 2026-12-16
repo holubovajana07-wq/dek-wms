@@ -45,6 +45,16 @@ function rozeberPozadavek_(telo) {
   return pole;
 }
 
+/**
+ * Z režimu bereme jen první slovo. Půjčovna posílá třeba
+ * `TEST (jen pro zkušební testování)` a do sloupce patří `TEST` –
+ * jinak by se podle něj nedalo filtrovat.
+ */
+function rezim_(hodnota) {
+  const prvni = String(hodnota || 'OSTRY').toUpperCase().match(/[A-Z]+/);
+  return prvni ? prvni[0] : 'OSTRY';
+}
+
 function zkontrolujPozadavek_(pole) {
   const chybi = [];
   ['id pozadavku', 'akce', 'sklad', 'pobocka', 'id stroje', 'psk', 'nakladka']
@@ -231,7 +241,7 @@ function zapisPozadavek_(pole, ticketId) {
     STAV_V_PRIPRAVE,
     '', '', '', '', '',
     '',
-    (pole['rezim'] || 'OSTRY').toUpperCase(),
+    rezim_(pole['rezim']),
     pole['odpoved na'] || '',     // adresa aplikace půjčovny, chodí jí kopie
     '', '',                       // přichystáno kam, kdy vyskladněno
     ''                            // stav zápisu do TSC

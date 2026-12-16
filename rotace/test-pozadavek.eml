@@ -1,29 +1,19 @@
 From: jana.prochazkova@dek-cz.com
 To: help.cs@dek.cz
-Subject: ROTACE - zkusebni pozadavek ROT-TEST-001
+Subject: ROTACE EXR-26-TEST01
 X-Unsent: 1
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 
-Dobrý den,
-
-posílám zkušební požadavek na rotaci stroje z centrálního skladu.
-Jde o test nové aplikace, požadavek je označený jako TEST.
-
-### POZADAVEK ROTACE v1
-Id pozadavku: ROT-TEST-001
+### POZADAVEK ROTACE
+ID pozadavku: EXR-26-TEST01
 Akce: NOVY
 Sklad: S093
 Pobocka: P810
-Id stroje: 5DA1
-Psk: PSK0415
+ID stroje: 5DA1
+PSK: PSK0415
 Nazev: Pila rozbrušovací s odsáváním pr. 300 mm
 Nakladka: 2026-12-17 13:00
-Rezim: TEST
 Odpoved na: jana.prochazkova@dek-cz.com
-Poznamka: zkouska rotace - pila + kotouc, PSK0415 / PP00322
-### KONEC
-
-Děkuji,
-Jana Procházková
+Rezim: TEST (jen pro zkušební testování)
