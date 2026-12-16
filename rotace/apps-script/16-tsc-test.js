@@ -20,7 +20,7 @@ const TEST_TSC_DEN = '';
 const TEST_TSC_POBOCKA = 'P810';
 
 /** Sklad, ze kterého se jede. Prázdné = nefiltrovat, ukázat všechny tři. */
-const TEST_TSC_SKLAD = 'S096';
+const TEST_TSC_SKLAD = 'S093';
 
 /** ID stroje, které se objeví v poznámce. */
 const TEST_TSC_STROJ = '5DA1';
