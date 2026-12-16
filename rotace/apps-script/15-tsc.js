@@ -372,26 +372,33 @@ function tscZapisPoznamku_(idRezervace, poznamka) {
 }
 
 /**
- * Varianty, kterými se dá zkusit zapsat poznámka.
+ * Varianty, kterými se zkouší zapsat poznámka. První je ta, která
+ * doopravdy funguje; ostatní jsou záchrana, kdyby se rozhraní změnilo.
  *
- * ⚠ Zápis NENÍ sloveso PATCH – na to rozhraní odpovídá 404. Je to
- * pojmenovaná **akce** `Patch`, vázaná na rezervaci, takže se volá
- * POSTem na `/Reservation(…)/TSC.API.ODATA.Patch`. Zjištěno z metadat
- * (`tscTest6Rozhrani`, `tscTest7Akce`), ne odhadem.
+ * ⚠ Zápis poznámky je **`PUT /Reservation(<guid>)/Patch`**, tělo
+ * `{ "Note": "…" }`. Ano, sloveso PUT na akci jménem Patch – zvláštní,
+ * ale je to jediná kombinace, kterou TSC přijme. Vyzkoušeno všech devět
+ * kombinací adresy a slovesa (`tscTest8Slovesa`, 16. 12. 2026):
  *
- * Holý PATCH zůstává jako poslední pokus pro případ, že by se rozhraní
- * změnilo; stojí jeden dotaz a vypíše se, jak dopadl.
+ *   PUT   /Reservation(id)/Patch                 → 204  ✅
+ *   POST  /Reservation(id)/Patch                 → 405
+ *   cokoliv na /Reservation(id)/TSC.API.ODATA.Patch → 404
+ *   PATCH /Reservation(id)                       → 404
+ *
+ * Jmenný prostor se do adresy NEPÍŠE, i když je akce v metadatech
+ * uvedená v `TSC.API.ODATA`. S ním je výsledek 404.
  */
 const TSC_JMENNY_PROSTOR = 'TSC.API.ODATA';
 
 function tscCestyZapisu_(id) {
   const varianty = [];
   tscCestyRezervace_(id).forEach(cesta => {
-    varianty.push({ popis: 'akce Patch na ' + cesta,
-      cesta: cesta + '/' + TSC_JMENNY_PROSTOR + '.Patch', metoda: 'post' });
-    varianty.push({ popis: 'akce Patch (bez prostoru) na ' + cesta,
+    varianty.push({ popis: 'PUT ' + cesta + '/Patch',
+      cesta: cesta + '/Patch', metoda: 'put' });
+    varianty.push({ popis: 'POST ' + cesta + '/Patch',
       cesta: cesta + '/Patch', metoda: 'post' });
-    varianty.push({ popis: 'holý PATCH ' + cesta, cesta: cesta, metoda: 'patch' });
+    varianty.push({ popis: 'PUT ' + cesta + '/' + TSC_JMENNY_PROSTOR + '.Patch',
+      cesta: cesta + '/' + TSC_JMENNY_PROSTOR + '.Patch', metoda: 'put' });
   });
   return varianty;
 }

@@ -354,17 +354,27 @@ Když ten den ze zadaného skladu na pobočku nic nejede, **poznámka se
 nezapíše nikam** a požadavek zůstane ve stavu `čeká na rezervaci`. Sáhnout
 po rezervaci jiného skladu by znamenalo poslat urgent cizímu dispečerovi.
 
-**Zapisuje se vázanou akcí, ne slovesem PATCH.** Na `PATCH /Reservation(…)`
-rozhraní odpovídá 404. Správně je:
+**Zapisuje se vázanou akcí `Patch`, a to slovesem PUT:**
 
 ```
-POST /Reservation(<guid>)/TSC.API.ODATA.Patch     tělo { "Note": "…" }
+PUT /Reservation(<guid>)/Patch        tělo { "Note": "…" }
 ```
 
-Ověřeno v metadatech (`tscTest6Rozhrani`, `tscTest7Akce`): akce `Patch` je
-`IsBound="true"` a bere 32 parametrů — `Note` a 30 vlastních polí. Nic jiného
-se jí zapsat nedá, takže **se nemůže omylem přepsat čas, rampa ani dopravce**.
-Id rezervace je GUID, ne číslo.
+Ano, PUT na akci jménem Patch. Je to jediná kombinace, kterou TSC přijme —
+vyzkoušeno všech devět (`tscTest8Slovesa`, 16. 12. 2026):
+
+| Adresa | POST | PATCH | PUT |
+|---|---|---|---|
+| `/Reservation(id)/Patch` | 405 | 405 | **204 ✅** |
+| `/Reservation(id)/TSC.API.ODATA.Patch` | 404 | 404 | 404 |
+| `/Reservation(id)` | 405 | 404 | 404 |
+
+**Jmenný prostor se do adresy nepíše**, i když je akce v metadatech uvedená
+v `TSC.API.ODATA`. S ním je výsledek 404.
+
+Akce bere 32 parametrů — `Note` a 30 vlastních polí (`ExtCustomFieldVarchar*`).
+Nic jiného se jí zapsat nedá, takže **se nemůže omylem přepsat čas, rampa
+ani dopravce**. Id rezervace je GUID, ne číslo.
 
 > ⚠ **TSC je ostrý systém, proto je zápis ve výchozím stavu vypnutý.**
 > Robot najde rezervaci a do `ROTACE_LOG` zapíše, co by napsal.
@@ -385,6 +395,7 @@ v `16-tsc-test.js` jdou po krocích a **zapisují až poslední dva**:
 | `tscTest5Uklid()` | odebere náš segment, zbytek poznámky nechá | **ano** |
 | `tscTest6Rozhrani()` | vypíše, co rozhraní umí — když zápis nejde | ne |
 | `tscTest7Akce()` | vypíše, jak se volá akce `Patch` | ne |
+| `tscTest8Slovesa()` | projde adresy × slovesa; posílá tutéž poznámku, takže nic nemění | zdánlivě |
 
 Co se nastavuje, je nahoře v souboru (`TEST_TSC_DEN`, `TEST_TSC_POBOCKA`,
 `TEST_TSC_STROJ`, `TEST_TSC_REZERVACE`) — Apps Script neumí funkci při
