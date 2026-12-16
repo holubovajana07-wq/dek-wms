@@ -354,6 +354,18 @@ Když ten den ze zadaného skladu na pobočku nic nejede, **poznámka se
 nezapíše nikam** a požadavek zůstane ve stavu `čeká na rezervaci`. Sáhnout
 po rezervaci jiného skladu by znamenalo poslat urgent cizímu dispečerovi.
 
+**Zapisuje se vázanou akcí, ne slovesem PATCH.** Na `PATCH /Reservation(…)`
+rozhraní odpovídá 404. Správně je:
+
+```
+POST /Reservation(<guid>)/TSC.API.ODATA.Patch     tělo { "Note": "…" }
+```
+
+Ověřeno v metadatech (`tscTest6Rozhrani`, `tscTest7Akce`): akce `Patch` je
+`IsBound="true"` a bere 32 parametrů — `Note` a 30 vlastních polí. Nic jiného
+se jí zapsat nedá, takže **se nemůže omylem přepsat čas, rampa ani dopravce**.
+Id rezervace je GUID, ne číslo.
+
 > ⚠ **TSC je ostrý systém, proto je zápis ve výchozím stavu vypnutý.**
 > Robot najde rezervaci a do `ROTACE_LOG` zapíše, co by napsal.
 > Doopravdy začne zapisovat až po nastavení `TSC_ZAPIS` = `ANO`.
@@ -371,6 +383,8 @@ v `16-tsc-test.js` jdou po krocích a **zapisují až poslední dva**:
 | `tscTest3Nanecisto()` | ukáže přesně, co by se zapsalo | ne |
 | `tscTest4Zapis()` | zapíše do **jedné** rezervace, jejíž Id zadáš | **ano** |
 | `tscTest5Uklid()` | odebere náš segment, zbytek poznámky nechá | **ano** |
+| `tscTest6Rozhrani()` | vypíše, co rozhraní umí — když zápis nejde | ne |
+| `tscTest7Akce()` | vypíše, jak se volá akce `Patch` | ne |
 
 Co se nastavuje, je nahoře v souboru (`TEST_TSC_DEN`, `TEST_TSC_POBOCKA`,
 `TEST_TSC_STROJ`, `TEST_TSC_REZERVACE`) — Apps Script neumí funkci při
