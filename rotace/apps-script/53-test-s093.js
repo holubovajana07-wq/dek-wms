@@ -18,7 +18,9 @@ const TEST_STROJ = '5DA1';
 const TEST_NAHRADA = '87MY';
 const TEST_SKLAD = 'S093';
 const TEST_LOKACE = 'P1-A-03';
-const TEST_POBOCKA = 'P130';
+// P810 schválně: 17. 12. na ni ze S093 opravdu jede rezervace (13:00),
+// takže se při zkoušce ukáže i zápis poznámky do TSC.
+const TEST_POBOCKA = 'P810';
 
 /**
  * Postaví výchozí stav: stroj leží zaskladněný na konkrétní lokaci,
