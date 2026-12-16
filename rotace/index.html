@@ -28,7 +28,7 @@
   }
   header h1{font-size:18px;margin:0;flex:1;font-weight:700}
   header .sklad{font-size:14px;opacity:.9}
-  main{padding:12px;padding-bottom:90px}
+  main{padding:12px;padding-bottom:150px}
   .karta{
     background:#fff;border:1px solid var(--ramecek);border-radius:10px;
     padding:14px;margin-bottom:12px;
@@ -65,10 +65,20 @@
   .pruh.pozor{background:#fff8e1;color:#7a5600;border:2px solid var(--zluta)}
   .prazdno{text-align:center;color:var(--seda);padding:40px 10px}
   .spodek{
-    position:fixed;left:0;right:0;bottom:0;background:#fff;
+    position:fixed;left:0;right:0;bottom:62px;background:#fff;
     border-top:1px solid var(--ramecek);padding:10px 12px;
   }
   .spodek button{margin:0}
+  /* Lišta přes celou spodní hranu – na čtečce se mačká palcem, proto dole. */
+  .listy{
+    position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;
+    border-top:1px solid var(--ramecek);z-index:6;
+  }
+  .listy button{
+    margin:0;border-radius:0;background:#fff;color:var(--seda);
+    font-size:16px;font-weight:700;padding:14px 0;border-top:4px solid transparent;
+  }
+  .listy button.aktivni{color:var(--cervena);border-top-color:var(--cervena)}
   .odznak{
     display:inline-block;background:var(--cervena);color:#fff;
     border-radius:20px;padding:2px 12px;font-size:13px;font-weight:700;
@@ -93,10 +103,11 @@
 
 <main id="obsah"></main>
 <div class="spodek skryty" id="spodek"></div>
+<nav class="listy skryty" id="listy"></nav>
 
 <script src="konfigurace.js"></script>
 <script>
-const VERZE = '2.9';
+const VERZE = '3.0';
 
 let stav = {
   url: (typeof ROTACE_URL !== 'undefined' && ROTACE_URL) ? ROTACE_URL : '',
@@ -108,8 +119,34 @@ let stav = {
   polozky: [],        // prioritní nakládky z rotace
   bezne: [],          // běžná PSP čekající na CS (jen pro přehled)
   pobocka: null,      // otevřená pobočka; null = seznam poboček
-  aktualni: null
+  aktualni: null,
+  doklad: null,       // doklad otevřený v příjmu
+  prijimany: null     // stroj, u kterého se zrovna zadává lokace
 };
+
+// ---------- lišta ----------
+// Pořadí je cesta stroje skladem: přijede → nachystá se → odjede.
+// Příprava čeká na rozhodnutí, co má znamenat; až to bude jasné, přibude
+// sem jeden řádek a její obrazovka. Mrtvou záložku na čtečce nechceme.
+const ZALOZKY = [
+  { kod:'prijem', nazev:'Příjem', otevri:function(){ obrazovkaPrijem(); } },
+  { kod:'vydej',  nazev:'Výdej',  otevri:function(){ nactiSeznam(); } }
+];
+
+function ukazListy(kod){
+  const listy = document.getElementById('listy');
+  listy.classList.remove('skryty');
+  listy.innerHTML = ZALOZKY.map(function(z){
+    return '<button class="'+(z.kod===kod?'aktivni':'')+'" data-zalozka="'+z.kod+'">'+h(z.nazev)+'</button>';
+  }).join('');
+
+  listy.querySelectorAll('[data-zalozka]').forEach(function(tlacitko){
+    tlacitko.addEventListener('click', function(){
+      const vybrana = ZALOZKY.filter(function(z){ return z.kod === tlacitko.getAttribute('data-zalozka'); })[0];
+      if(vybrana) vybrana.otevri();
+    });
+  });
+}
 
 function zpetNaPobocky(){
   stav.pobocka = null;
@@ -185,6 +222,9 @@ function hlavicka(nadpis, stitek){
   document.getElementById('nadpis').textContent = nadpis;
   document.getElementById('stitekSklad').textContent = stitek || '';
   document.getElementById('spodek').classList.add('skryty');
+  // Lišta se schová taky – obrazovky, kam patří, si ji hned zase ukážou.
+  // Na přihlašování a v nastavení nemá co dělat.
+  document.getElementById('listy').classList.add('skryty');
 }
 
 // ---------- samočinné obnovování seznamu ----------
@@ -528,6 +568,7 @@ function vykresliSeznam(zprava, typZpravy){
           '<button class="vedlejsi" onclick="odhlas()">Odhlásit</button>';
 
   document.getElementById('obsah').innerHTML = html;
+  ukazListy('vydej');
 
   // Seznam je na obrazovce → od téhle chvíle se obnovuje sám.
   spustObnovu();
@@ -693,6 +734,188 @@ function nelzeVydat(){
       }
     });
   });
+}
+
+// ============================================================
+// PŘÍJEM
+// ============================================================
+// Skladník naskenuje stroj nebo doklad, aplikace vytáhne celé PSP se všemi
+// položkami a on u každého stroje zadá lokaci. Jede se podle dokladu, protože
+// v QR kódu je jenom ID stroje – název a kód položky by se jinak musely
+// doplňovat ručně a zásoba by byla děravá.
+
+function obrazovkaPrijem(zprava, typZpravy){
+  if(!prihlasen()){ obrazovkaSklad('Přihlášení vypršelo, přihlas se znovu.'); return; }
+
+  stav.doklad = null;
+  stav.prijimany = null;
+
+  hlavicka('Příjem', stav.sklad);
+  document.getElementById('obsah').innerHTML =
+    (zprava ? pruh(typZpravy || 'ok', zprava) : '') +
+    '<div class="karta">' +
+      '<div class="popisek">naskenuj stroj nebo doklad</div>' +
+      '<input id="poleSken" autocomplete="off" placeholder="sken stroje nebo PSP">' +
+      '<button id="tlacitkoNajdi">Najít doklad</button>' +
+    '</div>' +
+    '<div class="prazdno">' + h(stav.jmeno) + ' · ' + h(stav.nazevSkladu || stav.sklad) + '</div>';
+  ukazListy('prijem');
+
+  const pole = document.getElementById('poleSken');
+  pole.focus();
+
+  // Stejné pravidlo jako u výdeje: sken jen napíše kód, odesílá skladník.
+  // Hledání dokladu sice nic nemění, ale dvojí chování by na čtečce mátlo.
+  pole.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); }
+  });
+  document.getElementById('tlacitkoNajdi').addEventListener('click', najdiDoklad);
+}
+
+async function najdiDoklad(kodNavic){
+  const pole = document.getElementById('poleSken');
+  const kod = typeof kodNavic === 'string' ? kodNavic : (pole ? pole.value.trim().toUpperCase() : '');
+  if(!kod) return;
+
+  hlavicka('Příjem', stav.sklad);
+  document.getElementById('obsah').innerHTML = '<div class="prazdno">Hledám doklad…</div>';
+  ukazListy('prijem');
+
+  try{
+    const data = await zavolej('doklad', { kod: kod });
+    stav.doklad = data.doklad;
+    vykresliDoklad();
+  }catch(err){
+    if(/ihlá|ihlas/.test(err.message)){ odhlas(); return; }
+    obrazovkaPrijem(err.message, 'chyba');
+  }
+}
+
+function vykresliDoklad(zprava, typZpravy){
+  const d = stav.doklad;
+  if(!d){ obrazovkaPrijem(); return; }
+
+  hlavicka('Doklad', stav.sklad);
+
+  let html = zprava ? pruh(typZpravy || 'ok', zprava) : '';
+
+  // Doklad, co nemíří sem, není chyba – může jít o stroj, který se vrací
+  // mimo plán. Jen to musí skladník vidět, ne se to dozvědět až z tabulky.
+  if(!d.naCS){
+    html += pruh('pozor', 'Tenhle doklad míří na ' + (d.doKod || '—') +
+      ', což není centrální sklad. Ověř, jestli se má přijímat.');
+  }else if(!d.mujSklad){
+    html += pruh('pozor', 'Doklad míří na ' + d.doKod + ', ty jsi přihlášený na ' +
+      stav.sklad + '. Stroj se přijme na ' + stav.sklad + '.');
+  }
+
+  html +=
+    '<div class="karta">' +
+      '<div class="velke" style="font-size:22px">'+h(d.psp)+'</div>' +
+      '<div class="radek"><span class="popisek">odkud</span><strong>' +
+        h(d.zKod || '—') + (d.zMisto ? ' · ' + h(d.zMisto) : '') + '</strong></div>' +
+      '<div class="radek"><span class="popisek">kam</span><strong>' +
+        h(d.doKod || '—') + (d.doMisto ? ' · ' + h(d.doMisto) : '') + '</strong></div>' +
+    '</div>';
+
+  const zbyva = d.polozky.filter(function(p){ return !p.naSklade; });
+  if(!zbyva.length){
+    html += pruh('ok', 'Všechny stroje z tohohle dokladu jsou už naskladněné.');
+  }else{
+    html += '<div class="oddelovac">Naskladnit — ' + zbyva.length +
+            '<br><span class="popisek">klepni na stroj a zadej lokaci</span></div>';
+  }
+
+  d.polozky.forEach(function(p){
+    html +=
+      '<div class="karta '+(p.naSklade ? 'bezny' : 'prio')+'"' +
+        (p.naSklade ? '' : ' data-prijmi="'+h(p.stroj)+'"') + '>' +
+        '<div class="velke">'+h(p.stroj)+'</div>' +
+        '<div class="nazev">'+h(p.nazev || p.pp || '')+'</div>' +
+        (p.pp ? '<div class="radek"><span class="popisek">položka</span><strong>'+h(p.pp)+'</strong></div>' : '') +
+        (p.naSklade
+          ? '<div class="radek"><span class="popisek">už na skladě</span><strong>'+h(p.lokace || '—')+'</strong></div>'
+          : '') +
+      '</div>';
+  });
+
+  html += '<button class="vedlejsi" onclick="obrazovkaPrijem()">Jiný doklad</button>';
+
+  document.getElementById('obsah').innerHTML = html;
+  ukazListy('prijem');
+
+  document.querySelectorAll('[data-prijmi]').forEach(function(karta){
+    karta.addEventListener('click', function(){
+      obrazovkaLokace(karta.getAttribute('data-prijmi'), true);
+    });
+  });
+}
+
+function obrazovkaLokace(idStroje, zDoteku){
+  const p = (stav.doklad.polozky || []).filter(function(x){ return x.stroj === idStroje; })[0];
+  if(!p) return;
+  stav.prijimany = p;
+
+  hlavicka('Kam uložit', stav.sklad);
+  document.getElementById('obsah').innerHTML =
+    '<div class="karta prio">' +
+      '<div class="velke">'+h(p.stroj)+'</div>' +
+      '<div class="nazev">'+h(p.nazev || p.pp || '')+'</div>' +
+      '<div class="radek"><span class="popisek">doklad</span><strong>'+h(stav.doklad.psp)+'</strong></div>' +
+    '</div>' +
+    '<div class="karta">' +
+      '<div class="popisek">naskenuj štítek lokace, nebo ji napiš</div>' +
+      '<input id="poleSken" autocomplete="off" placeholder="lokace">' +
+      '<button id="tlacitkoPrijmi">Přijmout na sklad</button>' +
+      '<button class="vedlejsi" onclick="vykresliDoklad()">Zpět na doklad</button>' +
+    '</div>';
+
+  const pole = document.getElementById('poleSken');
+  if(zDoteku) pole.focus();
+  pole.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); }
+  });
+
+  document.getElementById('tlacitkoPrijmi').addEventListener('click', odesliPrijem);
+}
+
+async function odesliPrijem(){
+  const pole = document.getElementById('poleSken');
+  if(!pole) return;
+
+  const lokace = pole.value.trim().toUpperCase();
+  if(!lokace){
+    document.getElementById('obsah').insertAdjacentHTML('afterbegin',
+      pruh('chyba', 'Zadej lokaci – bez ní se stroj na skladě nenajde.'));
+    pole.focus();
+    return;
+  }
+
+  pole.disabled = true;
+  document.getElementById('spodek').classList.remove('skryty');
+  document.getElementById('spodek').innerHTML = '<button disabled>Ukládám…</button>';
+
+  try{
+    const data = await zavolej('prijem', {
+      psp: stav.doklad.psp,
+      stroj: stav.prijimany.stroj,
+      lokace: lokace
+    });
+
+    // Doklad načteme znovu, ať je v seznamu vidět, co už je naskladněné.
+    if(data.zbyva > 0){
+      const znovu = await zavolej('doklad', { kod: stav.doklad.psp });
+      stav.doklad = znovu.doklad;
+      vykresliDoklad(data.stroj + ' přijat, lokace ' + data.lokace + '.', 'ok');
+    }else{
+      obrazovkaPrijem('Doklad ' + data.psp + ' je celý naskladněný.', 'ok');
+    }
+  }catch(err){
+    pole.disabled = false;
+    document.getElementById('spodek').classList.add('skryty');
+    document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
+    pole.focus();
+  }
 }
 
 // Dotek kamkoliv vrátí zaměření do skenovacího pole, ať má sken kam spadnout.

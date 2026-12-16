@@ -26,9 +26,19 @@ function nastavTabulku() {
     Logger.log('Doplněny sloupce: ' + chybi.join(', '));
   }
 
-  zalozList_(ss, LIST_ZASOBA, [
-    'ID stroje', 'PSK', 'Název', 'Sklad', 'Lokace', 'Stav', 'Poslední pohyb'
-  ]);
+  const hlavickaZasoby = [
+    'ID stroje', 'PSK', 'Název', 'Sklad', 'Lokace', 'Stav', 'Poslední pohyb', 'PP'
+  ];
+  const listZasoby = zalozList_(ss, LIST_ZASOBA, hlavickaZasoby);
+
+  // PP přibylo s příjmem podle dokladu – doplnit i do listu, který už existuje.
+  if (listZasoby.getLastColumn() < hlavickaZasoby.length) {
+    const od = listZasoby.getLastColumn() + 1;
+    const chybi = hlavickaZasoby.slice(od - 1);
+    listZasoby.getRange(1, od, 1, chybi.length).setValues([chybi])
+      .setFontWeight('bold').setBackground('#d9d9d9');
+    Logger.log('Doplněny sloupce zásoby: ' + chybi.join(', '));
+  }
 
   zalozList_(ss, LIST_LOG, ['Čas', 'Akce', 'Klíč', 'Výsledek', 'Poznámka']);
   zalozList_(ss, LIST_CONTROL, ['Klíč', 'Hodnota']);
@@ -96,7 +106,7 @@ function naplnZkusebniZasobu() {
       radky.push([
         stroj, psk, nazev, sklad,
         ZKUSEBNI_LOKACE[poradi % ZKUSEBNI_LOKACE.length],
-        ZASOBA_NA_SKLADE, ''
+        ZASOBA_NA_SKLADE, '', ''
       ]);
       poradi++;
     });

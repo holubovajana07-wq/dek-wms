@@ -193,6 +193,44 @@ Pět chybných PINů = pauza 5 minut.
 PIN se do čtečky nikdy neposílá – ověřuje se na serveru a zpátky jde jen
 podepsaný klíč, ve kterém je jméno, sklad a platnost.
 
+### Lišta: Příjem a Výdej
+
+Dole je lišta se záložkami. **Příjem** plní skladovou zásobu, **Výdej** je
+prioritní nakládka. Na přihlašovací obrazovce lišta není.
+
+**Příprava** zatím na liště není schválně — čeká se na rozhodnutí, co má
+znamenat (kontrola vráceného stroje × nachystání na odvoz). Až to bude jasné,
+přibude řádek v poli `ZALOZKY` v `index.html` a její obrazovka. Mrtvá záložka
+na čtečce nemá co dělat.
+
+### Příjem jde podle dokladu
+
+Skladník naskenuje **stroj nebo doklad**, aplikace z listu `DATA` vytáhne celé
+PSP se všemi položkami a on u každého stroje zadá **lokaci**. Stroj pak přibude
+do `ZASOBA_CS` pod sklad, na který je přihlášený.
+
+Proč podle dokladu a ne jen podle QR stroje: **v QR kódu je pouhé ID stroje.**
+Na dokladu je k němu i název položky a kód `PP`, takže se zásoba plní kompletní
+a nic se nedopisuje ručně.
+
+> ⚠ **Zapisuje se jen do `ZASOBA_CS`.** Časy příjmu a výdeje v listu `DATA`
+> patří WMS — dva zapisovatelé nad jedním sloupcem = dvojí příjem. Na skladech,
+> kde WMS neběží, zůstanou ty sloupce prázdné; zásobě rotace to nevadí.
+
+Doklad, který **nemíří na centrální sklad** nebo míří na **jiný sklad**, než
+na jaký je skladník přihlášený, se nezakáže — jen se nahoře objeví žlutý pruh.
+Stroj se přijme na sklad z přihlášení.
+
+#### PSK × PP — dvojí číslování téže položky
+
+Požadavek od půjčovny nese skupinu jako **`PSK`** (`PSK0089`), doklad v listu
+`DATA` tutéž položku jako **`PP`** (`PP00098`). Jsou to dvě číslování téhož
+katalogu a **převodník mezi nimi zatím nemáme**.
+
+Proto zásoba drží oba kódy vedle sebe: `PSK` přijde z požadavku, `PP` z dokladu
+při příjmu. Náhradní kus se hledá podle **obojího**, aby se oba světy potkaly.
+Až půjčovna pošle převodník, dá se jedna z cest zrušit.
+
 ### Výdej vždy potvrzuje skladník
 
 Sken stroje jen **napíše ID do pole**. Neodešle se sám a Enter z čtečky se

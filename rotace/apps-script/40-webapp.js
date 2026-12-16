@@ -13,7 +13,7 @@ function doGet(e) {
       // Verzi zvyšovat při každé změně backendu – podle ní se pozná,
       // jestli je nasazená aktuální verze, nebo běží stará.
       case 'ping':
-        return json_({ ok: true, verze: '2.9', cas: new Date() });
+        return json_({ ok: true, verze: '3.0', cas: new Date() });
       case 'sklady':
         return json_({ ok: true, sklady: Object.keys(SKLADY).map(k => ({ kod: k, nazev: SKLADY[k] })) });
       case 'uzivatele':
@@ -31,6 +31,8 @@ function doGet(e) {
       case 'skupina': return json_(apiSkupina_(p.psk, kdo, p.krome));
       case 'vydej': return json_(apiVydej_(p.id, p.stroj, kdo));
       case 'nesplneno': return json_(apiNesplneno_(p.id, p.duvod, kdo));
+      case 'doklad': return json_(apiDoklad_(p.kod, kdo));
+      case 'prijem': return json_(apiPrijem_(p.psp, p.stroj, p.lokace, kdo));
       default: return json_({ ok: false, chyba: 'Neznámá akce: ' + (p.action || '') });
     }
   } catch (err) {
@@ -119,6 +121,48 @@ function apiSkupina_(psk, kdo, krome) {
       .filter(s => s.stroj !== vyradit)
       .map(s => ({ stroj: s.stroj, nazev: s.nazev, lokace: s.lokace }))
   };
+}
+
+/** Příjem: skladník naskenoval stroj nebo doklad, vrátíme celý doklad. */
+function apiDoklad_(kod, kdo) {
+  if (!kod) throw new Error('Chybí kód.');
+
+  const doklad = prijemNajdiDoklad_(kod);
+  if (!doklad) {
+    throw new Error('Doklad ani stroj „' + String(kod).toUpperCase().trim() +
+      '" se v tabulce nenašel.');
+  }
+
+  // Doklad, který nemíří na centrální sklad, se jen ohlásí – rozhodnutí,
+  // jestli ho přesto přijmout, nechává aplikace na skladníkovi.
+  doklad.naCS = KODY_SKLADU_CS.indexOf(doklad.doKod) !== -1;
+  doklad.mujSklad = doklad.doKod === kdo.sklad;
+
+  return { ok: true, doklad: doklad };
+}
+
+/** Příjem jednoho stroje do skladové zásoby. */
+function apiPrijem_(psp, stroj, lokace, kdo) {
+  if (!stroj) throw new Error('Chybí ID stroje.');
+
+  const zamek = LockService.getScriptLock();
+  if (!zamek.tryLock(15000)) throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
+
+  try {
+    const vysledek = prijemZapis_(psp, stroj, lokace, kdo);
+    return {
+      ok: true,
+      psp: vysledek.psp,
+      stroj: vysledek.stroj,
+      nazev: vysledek.nazev,
+      lokace: vysledek.lokace,
+      zbyva: vysledek.zbyva,
+      zprava: 'Přijato na ' + kdo.sklad +
+        (vysledek.lokace ? ', lokace ' + vysledek.lokace : '') + '.'
+    };
+  } finally {
+    zamek.releaseLock();
+  }
 }
 
 /** Skladník naskenoval stroj – zapíše se výdej. */
