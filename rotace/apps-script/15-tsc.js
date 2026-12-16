@@ -29,6 +29,17 @@ const TSC_TOKEN_URL = 'https://api.timeslotcontrol.com/v1/' + TSC_TENANT + '/Tok
 const TSC_KATEGORIE = 'Půjčovna';
 const TSC_ODDELOVAC = ' // ';
 
+// Jeden tenant drží všechny tři centrální sklady pohromadě, takže rezervace
+// dne jsou ze všech tří. Sklad NENÍ na rezervaci – je na rampě
+// (`Resource.BranchOfficeId`). Bez toho by poznámka mohla přistát na
+// rezervaci, která ten den jede na stejnou pobočku, ale z jiného skladu.
+// GUIDy ověřené v AI OS → 10_doprava/tsc/CLAUDE-tsc-dashboard.md.
+const TSC_SKLADY_ID = {
+  'a96f8355-59e0-44cb-83e0-57a9a1d9c220': 'S095',   // CS1 Úžice
+  '2ae3df36-26d1-476e-b579-7c22e781c76d': 'S093',   // CS1 Prostějov
+  'ec15bc78-d4a2-4977-9df7-6ea231239376': 'S096'    // CS2 Úžice
+};
+
 /** Zapisuje se doopravdy, nebo se jen zkouší nanečisto? */
 function tscZapisujeme_() {
   return String(vlastnost_('TSC_ZAPIS') || '').toUpperCase().trim() === 'ANO';
@@ -111,16 +122,63 @@ function tscRezervaceDne_(datum) {
 }
 
 /**
- * Najde rezervaci dne, která veze na zadanou pobočku.
+ * Která rampa patří kterému skladu: `ResourceId` → `S09x`.
+ *
+ * Ramp je pár set a mění se jednou za rok, takže se drží šest hodin
+ * v mezipaměti – jinak by se stahovaly při každém požadavku.
+ */
+function tscSkladRampy_() {
+  const cache = CacheService.getScriptCache();
+  const ulozene = cache.get('TSC_RAMPY');
+  if (ulozene) return JSON.parse(ulozene);
+
+  const rampy = tscGet_('/Resource?$select=Id,Name,BranchOfficeId&$top=500').value || [];
+  const mapa = {};
+
+  rampy.forEach(r => {
+    // Záloha podle názvu rampy (`S093 Nakládka 1`) pro případ, že by
+    // v TSC přibyl sklad, jehož GUID tady ještě není.
+    const podleNazvu = String(r.Name || '').match(/S0(93|95|96)/);
+    const sklad = TSC_SKLADY_ID[r.BranchOfficeId] ||
+      (podleNazvu ? 'S0' + podleNazvu[1] : '');
+    if (sklad) mapa[r.Id] = sklad;
+  });
+
+  if (!Object.keys(mapa).length) {
+    throw new Error('TSC nevrátilo žádné rampy – sklad se nedá určit.');
+  }
+
+  cache.put('TSC_RAMPY', JSON.stringify(mapa), 6 * 60 * 60);
+  return mapa;
+}
+
+/** Kód skladu rezervace, nebo prázdno, když se nedá určit. */
+function tscSkladRezervace_(rezervace, mapaRamp) {
+  return mapaRamp[rezervace.ResourceId] || '';
+}
+
+/**
+ * Najde rezervaci dne, která veze z daného skladu na zadanou pobočku.
  *
  * Pobočky jsou v `ReservationDelivery.OrderNumber` jako `P200+P590`,
- * takže se hledá přes dodávky daného dne.
+ * takže se hledá přes dodávky daného dne. Sklad se bere z rampy.
+ *
+ * ⚠ Když ten den ze zadaného skladu na pobočku nic nejede, vrací se
+ * null – schválně se NEsáhne po rezervaci jiného skladu. Raději ať
+ * dohlídka zkouší dál, než aby urgent přistál cizímu dispečerovi.
  */
-function tscNajdiRezervaci_(datum, pobocka) {
+function tscNajdiRezervaci_(datum, pobocka, sklad) {
   const kod = String(pobocka).toUpperCase().trim();
+  const kodSkladu = String(sklad || '').toUpperCase().trim();
 
-  const rezervace = tscRezervaceDne_(datum);
+  let rezervace = tscRezervaceDne_(datum);
   if (!rezervace.length) return null;
+
+  if (kodSkladu) {
+    const mapaRamp = tscSkladRampy_();
+    rezervace = rezervace.filter(r => tscSkladRezervace_(r, mapaRamp) === kodSkladu);
+    if (!rezervace.length) return null;
+  }
 
   // Dotazy po 15 ID – delší URL TSC odmítá.
   for (let i = 0; i < rezervace.length; i += 15) {
@@ -165,7 +223,7 @@ const TSC_STAV_BEZ_PRISTUPU = 'bez přístupu';
  * neodpovídá. Vrací krátký stav, který se píše na řádek požadavku,
  * takže je v tabulce na první pohled vidět, co se nezapsalo.
  */
-function tscPoznamkaKRotaci_(id, pobocka, stroj, nakladka) {
+function tscPoznamkaKRotaci_(id, pobocka, stroj, nakladka, sklad) {
   const segment = String(pobocka).toUpperCase().trim() + ' ' + TSC_KATEGORIE +
     ' rotace ' + String(stroj).toUpperCase().trim();
   const kdy = formatDatumCas_(new Date());
@@ -183,13 +241,14 @@ function tscPoznamkaKRotaci_(id, pobocka, stroj, nakladka) {
       return TSC_STAV_CHYBA + ' – nečitelný termín nakládky';
     }
 
-    const rezervace = tscNajdiRezervaci_(datum, pobocka);
+    const rezervace = tscNajdiRezervaci_(datum, pobocka, sklad);
     if (!rezervace) {
       // Běžný stav, ne chyba: požadavek chodí dřív, než dispečer naplánuje
       // nakládku. Dohlídka to zkusí znovu, dokud termín neuplyne.
       log_('TSC POZNÁMKA', id, 'NENALEZENO',
         'Na ' + Utilities.formatDate(datum, Session.getScriptTimeZone(), 'd.M.yyyy') +
-        ' zatím není rezervace na ' + pobocka + '. Zkusí se znovu.');
+        ' zatím není rezervace ze ' + (sklad || '(sklad neuveden)') +
+        ' na ' + pobocka + '. Zkusí se znovu.');
       return TSC_STAV_CEKA + ' (naposledy ' + kdy + ')';
     }
 
@@ -257,7 +316,7 @@ function dohlednejTsc() {
 
     zkouseno++;
     const vysledek = tscPoznamkaKRotaci_(radek[SL.ID - 1], radek[SL.POBOCKA - 1],
-      radek[SL.STROJ_POZ - 1], datum);
+      radek[SL.STROJ_POZ - 1], datum, radek[SL.SKLAD - 1]);
     list.getRange(index + 2, SL.TSC).setValue(vysledek);
     if (String(vysledek).indexOf(TSC_STAV_OK) === 0) zapsano++;
   });
@@ -305,6 +364,6 @@ function tscOdeberSegment_(stavajici, segment) {
 function zkusTscPoznamku() {
   const zitra = new Date(Date.now() + 24 * 60 * 60 * 1000);
   Logger.log('Zápis zapnutý: ' + (tscZapisujeme_() ? 'ANO' : 'ne – jen nanečisto'));
-  tscPoznamkaKRotaci_('ZKOUSKA', 'P130', 'TEST', zitra);
+  tscPoznamkaKRotaci_('ZKOUSKA', 'P130', 'TEST', zitra, 'S096');
   Logger.log('Výsledek je v listu ' + LIST_LOG + '.');
 }

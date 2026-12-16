@@ -249,7 +249,8 @@ function zapisPozadavek_(pole, ticketId) {
   // Nikdy to nesmí shodit zápis požadavku – TSC je cizí systém.
   // Jak to dopadlo, se píše na řádek; co se nepovedlo, zkusí dohlídka znovu.
   list.getRange(cilovy, SL.TSC).setValue(
-    tscPoznamkaKRotaci_(id, pole['pobocka'], pole['id stroje'], pole['nakladka']));
+    tscPoznamkaKRotaci_(id, pole['pobocka'], pole['id stroje'], pole['nakladka'],
+      pole['sklad']));
 
   odpovezPrijato_(ticketId, id, pole);
   presunDoFrontyRotace_(ticketId, id);

@@ -344,6 +344,16 @@ urgent jako `{pobočka} {kategorie} {text}` — pro nás tedy
 **`P130 Půjčovna rotace 9JT9`**. V textu je **ID stroje, ne název** — název
 je dlouhý a dva podobné stroje se v něm pletou.
 
+**Rezervace se hledá podle dvojice sklad + pobočka**, ne jen podle pobočky.
+Všechny tři centrální sklady jsou v TSC v jednom tenantu, takže rezervace
+jednoho dne jsou ze všech tří. Sklad ale **není na rezervaci — je na rampě**
+(`Resource.BranchOfficeId`), takže se dotahuje přes ni; mapa ramp se drží
+šest hodin v mezipaměti.
+
+Když ten den ze zadaného skladu na pobočku nic nejede, **poznámka se
+nezapíše nikam** a požadavek zůstane ve stavu `čeká na rezervaci`. Sáhnout
+po rezervaci jiného skladu by znamenalo poslat urgent cizímu dispečerovi.
+
 > ⚠ **TSC je ostrý systém, proto je zápis ve výchozím stavu vypnutý.**
 > Robot najde rezervaci a do `ROTACE_LOG` zapíše, co by napsal.
 > Doopravdy začne zapisovat až po nastavení `TSC_ZAPIS` = `ANO`.
@@ -357,7 +367,7 @@ v `16-tsc-test.js` jdou po krocích a **zapisují až poslední dva**:
 | Funkce | Co dělá | Píše? |
 |---|---|---|
 | `tscTest1Prihlaseni()` | ověří jméno a heslo | ne |
-| `tscTest2Rezervace()` | vypíše rezervace dne i s poznámkami a pobočkami | ne |
+| `tscTest2Rezervace()` | vypíše rezervace dne i se skladem, pobočkami a poznámkami | ne |
 | `tscTest3Nanecisto()` | ukáže přesně, co by se zapsalo | ne |
 | `tscTest4Zapis()` | zapíše do **jedné** rezervace, jejíž Id zadáš | **ano** |
 | `tscTest5Uklid()` | odebere náš segment, zbytek poznámky nechá | **ano** |

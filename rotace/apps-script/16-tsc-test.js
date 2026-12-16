@@ -19,6 +19,9 @@ const TEST_TSC_DEN = '';
 /** Pobočka, na kterou by rotace jela. */
 const TEST_TSC_POBOCKA = 'P810';
 
+/** Sklad, ze kterého se jede. Prázdné = nefiltrovat, ukázat všechny tři. */
+const TEST_TSC_SKLAD = 'S096';
+
 /** ID stroje, které se objeví v poznámce. */
 const TEST_TSC_STROJ = '5DA1';
 
@@ -115,27 +118,42 @@ function tscTest2Rezervace() {
       });
     }
 
+    // Sklad není na rezervaci, nýbrž na rampě – dotáhne se přes ni.
+    const mapaRamp = tscSkladRampy_();
+    const poSkladech = {};
+
     radky.push('');
-    radky.push('Id        čas     pobočky              poznámka');
-    radky.push('--------  ------  -------------------  ------------------------------');
+    radky.push('Id        čas     sklad  pobočky              poznámka');
+    radky.push('--------  ------  -----  -------------------  ---------------------');
 
     rezervace.forEach(r => {
       const cas = r.Start
         ? Utilities.formatDate(new Date(r.Start), Session.getScriptTimeZone(), 'HH:mm')
         : '--:--';
+      const sklad = tscSkladRezervace_(r, mapaRamp) || '?????';
+      poSkladech[sklad] = (poSkladech[sklad] || 0) + 1;
       const pobocky = (pobockyKRezervaci[r.Id] || []).join(',') || '—';
       const poznamka = String(r.Note || '').replace(/\s+/g, ' ').slice(0, 60) || '(prázdná)';
       radky.push(
-        String(r.Id).padEnd(8) + '  ' + cas + '   ' +
+        String(r.Id).padEnd(8) + '  ' + cas + '   ' + sklad.padEnd(5) + '  ' +
         pobocky.slice(0, 19).padEnd(19) + '  ' + poznamka);
     });
 
-    const hledana = tscNajdiRezervaci_(datum, TEST_TSC_POBOCKA);
+    radky.push('');
+    radky.push('Po skladech: ' +
+      Object.keys(poSkladech).map(s => s + ' = ' + poSkladech[s]).join(', '));
+    if (poSkladech['?????']) {
+      radky.push('⚠ U ' + poSkladech['?????'] + ' rezervací se sklad nepodařilo určit – ' +
+        'jejich rampa není v žádném ze tří skladů. Těch se rotace nedotkne.');
+    }
+
+    const hledana = tscNajdiRezervaci_(datum, TEST_TSC_POBOCKA, TEST_TSC_SKLAD);
     radky.push('');
     radky.push(hledana
-      ? '✅ Na ' + TEST_TSC_POBOCKA + ' jede rezervace Id ' + hledana.Id + '.'
-      : '⚠ Na ' + TEST_TSC_POBOCKA + ' ten den rezervace není. ' +
-        'Vyber jinou pobočku ze sloupce výš a dej ji do TEST_TSC_POBOCKA.');
+      ? '✅ Ze ' + (TEST_TSC_SKLAD || 'kteréhokoli skladu') + ' na ' + TEST_TSC_POBOCKA +
+        ' jede rezervace Id ' + hledana.Id + '.'
+      : '⚠ Ze ' + (TEST_TSC_SKLAD || 'žádného skladu') + ' na ' + TEST_TSC_POBOCKA +
+        ' ten den rezervace není. Vyber jinou dvojici sklad + pobočka z výpisu výš.');
     radky.push('');
     radky.push('Pro test 4 si z prvního sloupce opiš Id do TEST_TSC_REZERVACE.');
 
@@ -156,12 +174,13 @@ function tscTest3Nanecisto() {
   const radky = ['=== 3. CO BY SE ZAPSALO ==='];
 
   radky.push('Den:      ' + Utilities.formatDate(datum, Session.getScriptTimeZone(), 'd.M.yyyy'));
+  radky.push('Sklad:    ' + (TEST_TSC_SKLAD || '(nefiltruje se)'));
   radky.push('Pobočka:  ' + TEST_TSC_POBOCKA);
   radky.push('Segment:  ' + segment);
   radky.push('');
 
   try {
-    const rezervace = tscNajdiRezervaci_(datum, TEST_TSC_POBOCKA);
+    const rezervace = tscNajdiRezervaci_(datum, TEST_TSC_POBOCKA, TEST_TSC_SKLAD);
     if (!rezervace) {
       radky.push('⚠ Rezervace nenalezena – spusť nejdřív tscTest2Rezervace().');
       return testTscVypis_(radky);
