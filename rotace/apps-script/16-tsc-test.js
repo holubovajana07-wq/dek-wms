@@ -25,8 +25,12 @@ const TEST_TSC_SKLAD = 'S093';
 /** ID stroje, které se objeví v poznámce. */
 const TEST_TSC_STROJ = '5DA1';
 
-/** Id rezervace pro test 4 a 5. Vyčteš ho z výpisu testu 2. */
-const TEST_TSC_REZERVACE = 0;
+/**
+ * Id rezervace pro test 4 a 5 – GUID z výpisu testu 2, v uvozovkách.
+ * Teď je tu rezervace S093 → P810, 17. 12. ve 13:00.
+ * Prázdné = testy 4 a 5 se neprovedou.
+ */
+const TEST_TSC_REZERVACE = '5098d8a8-e1d8-4422-8aef-0e6f61e2f805';
 
 function testTscDen_() {
   if (TEST_TSC_DEN) {
@@ -229,7 +233,7 @@ function tscTest4Zapis() {
   }
 
   try {
-    const pred = tscGet_('/Reservation(' + TEST_TSC_REZERVACE + ')');
+    const pred = tscCtiRezervaci_(TEST_TSC_REZERVACE);
     const stara = String(pred.Note || '');
     const nova = tscSlozPoznamku_(stara, segment);
 
@@ -244,7 +248,7 @@ function tscTest4Zapis() {
 
     tscZapisPoznamku_(TEST_TSC_REZERVACE, nova);
 
-    const po = tscGet_('/Reservation(' + TEST_TSC_REZERVACE + ')');
+    const po = tscCtiRezervaci_(TEST_TSC_REZERVACE);
     radky.push('Po:          ' + String(po.Note || '(prázdná)'));
     radky.push('');
     radky.push(String(po.Note || '').indexOf(segment) !== -1
@@ -275,7 +279,7 @@ function tscTest5Uklid() {
   }
 
   try {
-    const pred = tscGet_('/Reservation(' + TEST_TSC_REZERVACE + ')');
+    const pred = tscCtiRezervaci_(TEST_TSC_REZERVACE);
     const stara = String(pred.Note || '');
     const nova = tscOdeberSegment_(stara, segment);
 

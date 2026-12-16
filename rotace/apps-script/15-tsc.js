@@ -199,6 +199,32 @@ function tscNajdiRezervaci_(datum, pobocka, sklad) {
   return null;
 }
 
+/**
+ * Adresy jedné rezervace. Id je GUID a různé verze OData chtějí klíč
+ * jinak – holý, nebo zabalený v `guid'…'`. Zkouší se obojí, ať to
+ * nespadne na formalitě.
+ */
+function tscCestyRezervace_(id) {
+  const s = String(id).trim();
+  const cesty = ['/Reservation(' + s + ')'];
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s)) {
+    cesty.push("/Reservation(guid'" + s + "')");
+  }
+  return cesty;
+}
+
+/** Přečte rezervaci podle Id. */
+function tscCtiRezervaci_(id) {
+  const cesty = tscCestyRezervace_(id);
+  for (let i = 0; i < cesty.length; i++) {
+    try {
+      return tscGet_(cesty[i]);
+    } catch (err) {
+      if (i === cesty.length - 1) throw err;
+    }
+  }
+}
+
 /** Přidá urgent segment do poznámky, aniž by přepsal, co tam už je. */
 function tscSlozPoznamku_(stavajici, segment) {
   const text = String(stavajici || '').trim();
@@ -331,18 +357,24 @@ function dohlednejTsc() {
  * Note je ale jedno z mála polí, které PATCH pustí dovnitř.
  */
 function tscZapisPoznamku_(idRezervace, poznamka) {
-  const odpoved = UrlFetchApp.fetch(TSC_API_V1 + '/Reservation(' + idRezervace + ')', {
-    method: 'patch',
-    contentType: 'application/json',
-    headers: { Authorization: 'Bearer ' + tscToken_() },
-    payload: JSON.stringify({ Note: poznamka }),
-    muteHttpExceptions: true
-  });
+  const cesty = tscCestyRezervace_(idRezervace);
+  let posledni = '';
 
-  const kod = odpoved.getResponseCode();
-  if (kod < 200 || kod >= 300) {
-    throw new Error('TSC PATCH poznámky → ' + kod + ': ' + odpoved.getContentText().slice(0, 200));
+  for (let i = 0; i < cesty.length; i++) {
+    const odpoved = UrlFetchApp.fetch(TSC_API_V1 + cesty[i], {
+      method: 'patch',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + tscToken_() },
+      payload: JSON.stringify({ Note: poznamka }),
+      muteHttpExceptions: true
+    });
+
+    const kod = odpoved.getResponseCode();
+    if (kod >= 200 && kod < 300) return;
+    posledni = 'TSC PATCH poznámky → ' + kod + ': ' + odpoved.getContentText().slice(0, 200);
   }
+
+  throw new Error(posledni);
 }
 
 /**
