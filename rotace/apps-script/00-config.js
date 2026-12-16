@@ -37,6 +37,9 @@ const LIST_ZAVADY = 'ZAVADY';
 const LIST_LOKACE = 'LOKACE';
 // Co jede se strojem – příslušenství, doplňky, související stroje.
 const LIST_SADY = 'SADY';
+// Inventura: jeden řádek = jedna počítaná položka, plus přehled běhů.
+const LIST_INVENTURA = 'INVENTURA';
+const LIST_INVENTURA_BEHY = 'INVENTURY';
 // Historie: každý krok skladníka = jeden řádek. Vlastní list, ne WMS POHYBY –
 // dva zapisovatelé nad jedním listem = rozsypaná historie.
 const LIST_POHYBY_ROTACE = 'ROTACE_POHYBY';

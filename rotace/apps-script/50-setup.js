@@ -43,6 +43,8 @@ function nastavTabulku() {
 
   zalozList_(ss, LIST_ZAVADY, ZAVADY_HLAVICKA);
   zalozList_(ss, LIST_SADY, SADY_HLAVICKA);
+  zalozList_(ss, LIST_INVENTURA, INV_HLAVICKA);
+  zalozList_(ss, LIST_INVENTURA_BEHY, INV_BEHY_HLAVICKA);
   zalozList_(ss, LIST_POHYBY_ROTACE, POHYBY_HLAVICKA);
   zalozList_(ss, LIST_LOG, ['Čas', 'Akce', 'Klíč', 'Výsledek', 'Poznámka']);
 
@@ -218,7 +220,8 @@ function kontrolaNastaveni() {
     const ss = tabulka_();
     zpravy.push('Tabulka: ' + ss.getName());
     [LIST_ROTACE, LIST_ZASOBA, LIST_ZAVADY, LIST_POHYBY_ROTACE, LIST_LOKACE,
-     LIST_SADY, LIST_LOG, LIST_CONTROL, LIST_UZIVATELE].forEach(nazev => {
+     LIST_SADY, LIST_INVENTURA, LIST_INVENTURA_BEHY,
+     LIST_LOG, LIST_CONTROL, LIST_UZIVATELE].forEach(nazev => {
       zpravy.push('List ' + nazev + ': ' + (ss.getSheetByName(nazev) ? 'je' : '❌ chybí'));
     });
     zpravy.push('Strojů v zásobě: ' + Math.max(0, list_(LIST_ZASOBA).getLastRow() - 1));

@@ -74,9 +74,11 @@
     position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;
     border-top:1px solid var(--ramecek);z-index:6;
   }
+  /* Pět záložek na úzké čtečce – menší písmo, ať se „Zaskladnění" vejde. */
   .listy button{
     margin:0;border-radius:0;background:#fff;color:var(--seda);
-    font-size:16px;font-weight:700;padding:14px 0;border-top:4px solid transparent;
+    font-size:13px;font-weight:700;padding:14px 2px;border-top:4px solid transparent;
+    flex:1 1 0;min-width:0;
   }
   .listy button.aktivni{color:var(--cervena);border-top-color:var(--cervena)}
   /* 208 kódů regálů – ve dvou sloupcích se jimi dá projet palcem. */
@@ -117,7 +119,7 @@
 
 <script src="konfigurace.js"></script>
 <script>
-const VERZE = '3.4';
+const VERZE = '3.5';
 
 let stav = {
   url: (typeof ROTACE_URL !== 'undefined' && ROTACE_URL) ? ROTACE_URL : '',
@@ -139,7 +141,11 @@ let stav = {
   zPolozka: null,     // položka, které se zadává regál
   priprava: [],       // co čeká na vychystání
   pPolozka: null,     // požadavek otevřený v přípravě
-  pOdesli: null       // co se má stát po výběru „kam jsi to přichystal"
+  pOdesli: null,      // co se má stát po výběru „kam jsi to přichystal"
+  invDruh: '',        // zásoba / převoz
+  inv: null,          // běžící inventura i se soupisem
+  invLokace: null,    // otevřená lokace v inventuře
+  invPolozka: null    // položka otevřená v inventuře
 };
 
 // ---------- lišta ----------
@@ -150,7 +156,8 @@ const ZALOZKY = [
   { kod:'prijem',      nazev:'Příjem',      otevri:function(){ obrazovkaPrijem(); } },
   { kod:'zaskladneni', nazev:'Zaskladnění', otevri:function(){ nactiZaskladneni(); } },
   { kod:'priprava',    nazev:'Příprava',    otevri:function(){ nactiPripravu(); } },
-  { kod:'vydej',       nazev:'Výdej',       otevri:function(){ nactiSeznam(); } }
+  { kod:'vydej',       nazev:'Výdej',       otevri:function(){ nactiSeznam(); } },
+  { kod:'inventura',   nazev:'Inventura',   otevri:function(){ obrazovkaInventura(); } }
 ];
 
 function ukazListy(kod){
@@ -1536,6 +1543,456 @@ document.getElementById('obsah').addEventListener('touchstart', function(){
   const pole = document.getElementById('poleSken');
   if(pole && document.activeElement !== pole) pole.focus();
 });
+
+// ============================================================
+// INVENTURA
+// ============================================================
+// Dva druhy: vlastní zásoba rotace a stroje, co na CS jen čekají na
+// odeslání jinam. Obojí se počítá stejně – po lokacích, položku po
+// položce, zaškrtnutím nebo skenem.
+//
+// Soupis se pořídí při zahájení a uloží. Během inventury se dál vydává;
+// kdyby se „co mělo být" počítalo až na konci, vyšly by rozdíly, které
+// nikdo neudělal.
+
+function obrazovkaInventura(zprava, typZpravy){
+  if(!prihlasen()){ obrazovkaSklad('Přihlášení vypršelo, přihlas se znovu.'); return; }
+
+  stav.inv = null;
+  stav.invLokace = null;
+  stav.invPolozka = null;
+
+  hlavicka('Inventura', stav.sklad);
+  ukazListy('inventura');
+
+  document.getElementById('obsah').innerHTML =
+    (zprava ? pruh(typZpravy || 'ok', zprava) : '') +
+    '<div class="oddelovac" style="margin-top:0">Co se bude počítat</div>' +
+    '<div class="karta prio" data-druh="zásoba">' +
+      '<div class="velke" style="font-size:22px">Kusy na skladě</div>' +
+      '<div class="nazev">vlastní zásoba rotace — stroje, které tu máme my</div>' +
+    '</div>' +
+    '<div class="karta prio" data-druh="převoz">' +
+      '<div class="velke" style="font-size:22px">Stroje v převozu</div>' +
+      '<div class="nazev">přijaté z převozu, čekají na odeslání na pobočku</div>' +
+    '</div>' +
+    '<div class="oddelovac">Mimo inventuru</div>' +
+    '<button class="vedlejsi" onclick="obrazovkaPreskladneni(true)">Přeskladnit stroj</button>';
+
+  document.querySelectorAll('[data-druh]').forEach(function(karta){
+    karta.addEventListener('click', function(){
+      nactiInventuru(karta.getAttribute('data-druh'));
+    });
+  });
+}
+
+async function nactiInventuru(druh, zprava, typZpravy){
+  stav.invDruh = druh;
+  stav.invLokace = null;
+  stav.invPolozka = null;
+
+  hlavicka('Inventura — ' + druh, stav.sklad);
+  document.getElementById('obsah').innerHTML = '<div class="prazdno">Načítám…</div>';
+  ukazListy('inventura');
+
+  try{
+    const data = await zavolej('inventura', { druh: druh });
+    stav.inv = data;
+    vykresliInventuru(zprava, typZpravy);
+  }catch(err){
+    if(/ihlá|ihlas/.test(err.message)){ odhlas(); return; }
+    document.getElementById('obsah').innerHTML =
+      pruh('chyba', err.message) +
+      '<button class="vedlejsi" onclick="nactiInventuru(stav.invDruh)">Zkusit znovu</button>' +
+      '<button class="vedlejsi" onclick="obrazovkaInventura()">Zpět</button>';
+  }
+}
+
+function vykresliInventuru(zprava, typZpravy){
+  const inv = stav.inv || {};
+  hlavicka('Inventura — ' + stav.invDruh, stav.sklad);
+
+  let html = zprava ? pruh(typZpravy || 'ok', zprava) : '';
+
+  if(!inv.bezi){
+    html +=
+      '<div class="prazdno">Inventura ' + h(stav.invDruh) + ' zatím neběží.</div>' +
+      pruh('pozor', 'Zahájením se uloží soupis toho, co tu podle evidence má ' +
+        'ležet. Během počítání se dál vydává — proto se soupis bere teď, ne na konci.') +
+      '<button id="tlacitkoZahaj">Zahájit inventuru</button>' +
+      '<button class="vedlejsi" onclick="obrazovkaInventura()">Zpět</button>';
+
+    document.getElementById('obsah').innerHTML = html;
+    ukazListy('inventura');
+    document.getElementById('tlacitkoZahaj').addEventListener('click', zahajInventuru);
+    return;
+  }
+
+  const hotovo = inv.ocekavano - inv.zbyva;
+
+  html +=
+    '<div class="karta prio">' +
+      '<div class="velke" style="font-size:20px">' + h(inv.id) + '</div>' +
+      '<div class="radek"><span class="popisek">hotovo</span><strong>' +
+        hotovo + ' / ' + inv.ocekavano + '</strong></div>' +
+      '<div class="radek"><span class="popisek">zahájeno</span><strong>' +
+        h(inv.zacatek) + '</strong></div>' +
+    '</div>' +
+    '<div class="oddelovac">Klepni na lokaci a obejdi ji</div>';
+
+  (inv.lokace || []).forEach(function(l){
+    html +=
+      '<div class="karta' + (l.zbyva ? ' prio' : '') + '" data-lokace="'+h(l.lokace)+'">' +
+        '<div class="velke" style="font-size:20px">'+h(l.lokace)+'</div>' +
+        '<div class="radek"><span class="popisek">zbývá</span><strong>' +
+          l.zbyva + ' z ' + l.polozky.length + '</strong></div>' +
+      '</div>';
+  });
+
+  html +=
+    '<div class="oddelovac">Něco, co v soupisu není</div>' +
+    '<button class="vedlejsi" onclick="obrazovkaInvNavic(true)">Naskenovat navíc</button>' +
+    '<div class="oddelovac">Konec</div>' +
+    '<button class="vedlejsi" id="tlacitkoUzavri">Uzavřít inventuru</button>' +
+    '<button class="vedlejsi" onclick="obrazovkaInventura()">Zpět na výběr</button>';
+
+  document.getElementById('obsah').innerHTML = html;
+  ukazListy('inventura');
+
+  document.querySelectorAll('[data-lokace]').forEach(function(karta){
+    karta.addEventListener('click', function(){
+      otevriInvLokaci(karta.getAttribute('data-lokace'));
+    });
+  });
+  document.getElementById('tlacitkoUzavri').addEventListener('click', obrazovkaUzavreni);
+}
+
+async function zahajInventuru(){
+  document.getElementById('spodek').classList.remove('skryty');
+  document.getElementById('spodek').innerHTML = '<button disabled>Zahajuji…</button>';
+
+  try{
+    const data = await zavolej('invZahaj', { druh: stav.invDruh });
+    nactiInventuru(stav.invDruh,
+      'Inventura ' + data.beh.id + ' zahájena, položek ' + data.beh.ocekavano + '.', 'ok');
+  }catch(err){
+    document.getElementById('spodek').classList.add('skryty');
+    document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
+  }
+}
+
+// ---------- jedna lokace ----------
+
+function otevriInvLokaci(lokace){
+  const l = ((stav.inv || {}).lokace || []).filter(function(x){ return x.lokace === lokace; })[0];
+  if(!l){ vykresliInventuru(); return; }
+  stav.invLokace = l;
+
+  hlavicka(lokace, stav.sklad);
+
+  let html = '<div class="oddelovac" style="margin-top:0">Zaškrtni, co tu je</div>';
+
+  l.polozky.forEach(function(p){
+    const hotovo = p.vysledek !== 'čeká';
+    html +=
+      '<label class="sada-radek">' +
+        '<input type="checkbox" class="inv-volba" data-klic="'+h(p.klic)+'"' +
+          (hotovo ? ' checked disabled' : '') + '>' +
+        '<span><strong>'+h(p.stroj || p.pp || p.klic)+'</strong>' +
+          (p.nazev ? ' — ' + h(p.nazev) : '') +
+          '<br><span class="popisek">' +
+            (p.doklad ? 'doklad ' + h(p.doklad) : 'bez dokladu') +
+            (p.poznamka ? ' · ' + h(p.poznamka) : '') +
+            (hotovo ? ' · ' + h(p.vysledek) : '') +
+          '</span></span>' +
+      '</label>' +
+      (hotovo ? '' :
+        '<button class="vedlejsi inv-detail" data-klic="'+h(p.klic)+'" ' +
+        'style="margin-top:0;font-size:14px;padding:8px 0">Naskenovat / nahlásit</button>');
+  });
+
+  html += '<button class="vedlejsi" onclick="vykresliInventuru()">Zpět na lokace</button>';
+
+  document.getElementById('obsah').innerHTML = html;
+  ukazListy('inventura');
+
+  // Zaškrtnutí je tvrzení skladníka. V listu se zapíše jako „ručně",
+  // aby šlo poznat, co bylo opravdu naskenované.
+  document.querySelectorAll('.inv-volba').forEach(function(volba){
+    volba.addEventListener('change', function(){
+      if(!volba.checked) return;
+      volba.disabled = true;
+      odesliInvOznaceni(volba.getAttribute('data-klic'), stav.invLokace.lokace, 'ručně');
+    });
+  });
+
+  document.querySelectorAll('.inv-detail').forEach(function(tlacitko){
+    tlacitko.addEventListener('click', function(){
+      obrazovkaInvPolozka(tlacitko.getAttribute('data-klic'), true);
+    });
+  });
+}
+
+function obrazovkaInvPolozka(klic, zDoteku){
+  const p = ((stav.invLokace || {}).polozky || []).filter(function(x){ return x.klic === klic; })[0];
+  if(!p){ vykresliInventuru(); return; }
+  stav.invPolozka = p;
+
+  hlavicka('Položka', stav.sklad);
+  document.getElementById('obsah').innerHTML =
+    '<div class="karta prio">' +
+      '<div class="velke">'+h(p.stroj || p.pp || p.klic)+'</div>' +
+      '<div class="nazev">'+h(p.nazev || '')+'</div>' +
+      '<div class="radek"><span class="popisek">doklad</span><strong>' +
+        h(p.doklad || '— žádný —')+'</strong></div>' +
+      '<div class="radek"><span class="popisek">evidence</span><strong>' +
+        h(p.lokaceEvid || '—')+'</strong></div>' +
+    '</div>' +
+    '<div class="karta">' +
+      '<div class="popisek">naskenuj stroj nebo štítek lokace, kde leží</div>' +
+      '<input id="poleSken" autocomplete="off" placeholder="sken">' +
+      '<button id="tlacitkoInvJe">Je tu</button>' +
+      '<button class="vedlejsi" id="tlacitkoInvDoklad">Není doklad PSP</button>' +
+      '<button class="vedlejsi" onclick="otevriInvLokaci(stav.invLokace.lokace)">Zpět</button>' +
+    '</div>';
+  ukazListy('inventura');
+
+  const pole = document.getElementById('poleSken');
+  if(zDoteku) pole.focus();
+  pole.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); }
+  });
+
+  document.getElementById('tlacitkoInvJe').addEventListener('click', function(){
+    const sken = String(pole.value || '').trim().toUpperCase();
+    // Když skladník naskenoval štítek lokace, bere se jako místo nálezu.
+    // Když naskenoval stroj, místem je lokace, kterou právě obchází.
+    const lokace = (sken && sken !== (p.stroj || '').toUpperCase()) ? sken : stav.invLokace.lokace;
+    odesliInvOznaceni(p.klic, lokace, sken ? 'sken' : 'ručně');
+  });
+  document.getElementById('tlacitkoInvDoklad').addEventListener('click', obrazovkaInvBezDokladu);
+}
+
+async function odesliInvOznaceni(klic, lokace, jak){
+  document.getElementById('spodek').classList.remove('skryty');
+  document.getElementById('spodek').innerHTML = '<button disabled>Ukládám…</button>';
+
+  try{
+    const data = await zavolej('invOznac', {
+      id: stav.inv.id, klic: klic, lokace: lokace || '', jak: jak
+    });
+    const p = data.polozka;
+    const zprava = p.vysledek === 'nalezeno jinde'
+      ? (p.stroj || p.klic) + ' nalezen na ' + p.lokace + ' místo ' + p.puvodni +
+        (p.preskladneno ? ' — lokace opravena.' : '.')
+      : (p.stroj || p.klic) + ' odškrtnuto.';
+    nactiInventuru(stav.invDruh, zprava, p.vysledek === 'nalezeno jinde' ? 'pozor' : 'ok');
+  }catch(err){
+    document.getElementById('spodek').classList.add('skryty');
+    document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
+  }
+}
+
+// ---------- chybí doklad ----------
+// Z inventury doklady nevznikají – vystavit PSP umí jen odbyt.
+// Tohle pošle e-mail s tím, co je potřeba vytisknout.
+
+function obrazovkaInvBezDokladu(){
+  const p = stav.invPolozka;
+  hlavicka('Chybí doklad', stav.sklad);
+
+  document.getElementById('obsah').innerHTML =
+    pruh('pozor', 'Z inventury doklady nevznikají. Odejde e-mail odbytu, ' +
+      'aby PSP vystavil a vytiskl.') +
+    '<div class="karta prio">' +
+      '<div class="velke">'+h(p.stroj || p.pp || p.klic)+'</div>' +
+      '<div class="nazev">'+h(p.nazev || '')+'</div>' +
+    '</div>' +
+    '<div class="karta">' +
+      '<div class="popisek">poznámka pro odbyt (nepovinné)</div>' +
+      '<input id="polePoznamka" autocomplete="off" placeholder="např. doklad se ztratil">' +
+      '<button id="tlacitkoOdesliDoklad">Odeslat žádost</button>' +
+      '<button class="vedlejsi" onclick="obrazovkaInvPolozka(stav.invPolozka.klic, true)">Zpět</button>' +
+    '</div>';
+  ukazListy('inventura');
+
+  document.getElementById('tlacitkoOdesliDoklad').addEventListener('click', async function(){
+    this.disabled = true;
+    try{
+      const data = await zavolej('invBezDokladu', {
+        id: stav.inv.id, klic: p.klic,
+        poznamka: document.getElementById('polePoznamka').value || ''
+      });
+      nactiInventuru(stav.invDruh, 'Žádost o doklad odeslána: ' + data.vysledek.email, 'ok');
+    }catch(err){
+      this.disabled = false;
+      document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
+    }
+  });
+}
+
+// ---------- něco navíc ----------
+// Stroj nebo doklad, co v soupisu není. Když se najde v tabulce,
+// dopřijme se – do listu DATA se zapíše datum a čas příjmu.
+
+function obrazovkaInvNavic(zDoteku){
+  hlavicka('Naskenovat navíc', stav.sklad);
+
+  document.getElementById('obsah').innerHTML =
+    pruh('pozor', 'Stroj nebo doklad, který v soupisu není. Když se najde ' +
+      'v tabulce, rovnou se dopřijme — zapíše se datum a čas příjmu.') +
+    '<div class="karta">' +
+      '<div class="popisek">naskenuj stroj nebo PSP</div>' +
+      '<input id="poleSken" autocomplete="off" placeholder="sken">' +
+      '<div class="popisek" style="margin-top:12px">lokace, kde leží (nepovinné)</div>' +
+      '<input id="poleLokace" autocomplete="off" placeholder="např. H1-I-12-03">' +
+      '<button id="tlacitkoNavic">Zapsat</button>' +
+      '<button class="vedlejsi" onclick="vykresliInventuru()">Zpět</button>' +
+    '</div>';
+  ukazListy('inventura');
+
+  const pole = document.getElementById('poleSken');
+  if(zDoteku) pole.focus();
+  pole.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); }
+  });
+
+  document.getElementById('tlacitkoNavic').addEventListener('click', async function(){
+    const kod = String(pole.value || '').trim().toUpperCase();
+    if(!kod){
+      document.getElementById('obsah').insertAdjacentHTML('afterbegin',
+        pruh('chyba', 'Naskenuj stroj nebo doklad.'));
+      return;
+    }
+    this.disabled = true;
+    try{
+      const data = await zavolej('invNavic', {
+        id: stav.inv.id, kod: kod,
+        lokace: document.getElementById('poleLokace').value || ''
+      });
+      nactiInventuru(stav.invDruh, data.polozka.zprava,
+        data.polozka.vysledek === 'dopřijato' ? 'ok' : 'pozor');
+    }catch(err){
+      this.disabled = false;
+      document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
+    }
+  });
+}
+
+// ---------- uzavření ----------
+
+function obrazovkaUzavreni(){
+  const inv = stav.inv || {};
+  hlavicka('Uzavřít inventuru', stav.sklad);
+
+  document.getElementById('obsah').innerHTML =
+    (inv.zbyva
+      ? pruh('chyba', 'Ještě zbývá ' + inv.zbyva + ' položek. Co zůstane ' +
+          'neodškrtnuté, se zapíše jako CHYBÍ.')
+      : pruh('ok', 'Všechno odškrtnuto.')) +
+    '<div class="karta prio">' +
+      '<div class="velke" style="font-size:20px">'+h(inv.id || '')+'</div>' +
+      '<div class="radek"><span class="popisek">odškrtnuto</span><strong>' +
+        (inv.ocekavano - inv.zbyva) + ' / ' + inv.ocekavano + '</strong></div>' +
+    '</div>' +
+    '<button id="tlacitkoUzavriFin">Uzavřít a odeslat výsledek</button>' +
+    '<button class="vedlejsi" onclick="vykresliInventuru()">Zpět, ještě počítám</button>';
+  ukazListy('inventura');
+
+  document.getElementById('tlacitkoUzavriFin').addEventListener('click', async function(){
+    this.disabled = true;
+    try{
+      const data = await zavolej('invUzavri', { id: inv.id });
+      const v = data.vysledek;
+      obrazovkaInventura(
+        'Uzavřeno. Nalezeno ' + v.nalezeno + ', chybí ' + v.chybi +
+        ', navíc ' + v.navic + '. Výsledek odeslán: ' + v.email,
+        v.chybi || v.navic ? 'pozor' : 'ok');
+    }catch(err){
+      this.disabled = false;
+      document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
+    }
+  });
+}
+
+// ---------- přeskladnění mimo inventuru ----------
+// Skladník stroj jen přendal. Bez téhle cesty by se lokace opravila
+// až při nejbližší inventuře a mezitím by ho nikdo nenašel.
+
+function obrazovkaPreskladneni(zDoteku, klic){
+  hlavicka('Přeskladnit', stav.sklad);
+
+  document.getElementById('obsah').innerHTML =
+    '<div class="karta">' +
+      '<div class="popisek">naskenuj stroj</div>' +
+      '<input id="poleSken" autocomplete="off" placeholder="sken stroje"' +
+        (klic ? ' value="'+h(klic)+'"' : '') + '>' +
+      '<div class="popisek" style="margin-top:12px">kam ho dáváš</div>' +
+      '<input id="poleLokace" autocomplete="off" placeholder="např. H1-I-12-03">' +
+      '<button id="tlacitkoPreskladni">Přeskladnit</button>' +
+      '<button class="vedlejsi" id="tlacitkoSeznamPresklad">Vybrat lokaci ze seznamu</button>' +
+      '<button class="vedlejsi" onclick="obrazovkaInventura()">Zpět</button>' +
+    '</div>';
+  ukazListy('inventura');
+
+  const pole = document.getElementById('poleSken');
+  if(zDoteku) pole.focus();
+  pole.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); }
+  });
+
+  document.getElementById('tlacitkoPreskladni').addEventListener('click', function(){
+    odesliPreskladneni(pole.value, document.getElementById('poleLokace').value);
+  });
+  document.getElementById('tlacitkoSeznamPresklad').addEventListener('click', function(){
+    seznamLokaciPresklad(pole.value);
+  });
+}
+
+function seznamLokaciPresklad(klic){
+  hlavicka('Vybrat lokaci', stav.sklad);
+
+  document.getElementById('obsah').innerHTML =
+    '<div class="oddelovac">Klepni na regál</div>' +
+    '<div class="mrizka-lokaci">' +
+    vsechnyLokace().map(function(kod){
+      return '<button class="vedlejsi presklad-volba" data-lokace="'+h(kod)+'">'+h(kod)+'</button>';
+    }).join('') +
+    '</div>' +
+    '<button class="vedlejsi" onclick="obrazovkaPreskladneni(true, ' +
+      JSON.stringify(String(klic || '')) + ')">Zpět</button>';
+  ukazListy('inventura');
+
+  document.querySelectorAll('.presklad-volba').forEach(function(tlacitko){
+    tlacitko.addEventListener('click', function(){
+      odesliPreskladneni(klic, tlacitko.getAttribute('data-lokace'));
+    });
+  });
+}
+
+async function odesliPreskladneni(klic, lokace){
+  const stroj = String(klic || '').trim().toUpperCase();
+  const kam = String(lokace || '').trim().toUpperCase();
+
+  if(!stroj || !kam){
+    document.getElementById('obsah').insertAdjacentHTML('afterbegin',
+      pruh('chyba', 'Naskenuj stroj i lokaci, kam ho dáváš.'));
+    return;
+  }
+
+  document.getElementById('spodek').classList.remove('skryty');
+  document.getElementById('spodek').innerHTML = '<button disabled>Ukládám…</button>';
+
+  try{
+    const data = await zavolej('preskladni', { klic: stroj, lokace: kam });
+    const p = data.polozka;
+    obrazovkaInventura(
+      (p.stroj || p.klic) + ': ' + (p.puvodni || '—') + ' → ' + p.lokace, 'ok');
+  }catch(err){
+    document.getElementById('spodek').classList.add('skryty');
+    document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
+  }
+}
 
 // ---------- start ----------
 nactiUlozene();

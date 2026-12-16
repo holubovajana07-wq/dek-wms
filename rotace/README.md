@@ -398,6 +398,79 @@ se nebude nasazovat nová verze. Naplní se jednorázově funkcí `naplnSady()`.
 > Tenhle soupis je zároveň hledaný **převodník PSK ↔ PP** — má obojí
 > na jednom řádku.
 
+### Inventura
+
+Pátá záložka na čtečce. Dva druhy:
+
+| Druh | Co počítá | Odkud se bere soupis |
+|---|---|---|
+| **Kusy na skladě** | vlastní zásoba rotace | `ZASOBA_CS` pro můj sklad |
+| **Stroje v převozu** | přijaté na CS, čekají na odeslání jinam | list `DATA` |
+
+**Soupis se pořídí při zahájení a uloží se.** To je to podstatné: během
+inventury se dál vydává a přijímá. Kdyby se „co mělo být" počítalo až na
+konci, vyšly by rozdíly, které nikdo neudělal — stroj vydaný v poledne by
+chyběl, i když odjel správně.
+
+Při zahájení se tedy do listu `INVENTURA` zapíšou všechny očekávané položky
+se stavem `čeká` a skladník je jen překlápí. Z toho výstup padá sám:
+
+- **co mělo být a není** = řádky, co zůstaly ve stavu `čeká` → při uzavření `chybí`
+- **co je a nemělo být** = řádky `navíc` a `dopřijato`
+
+Počítá se **po lokacích**, ne celý sklad naráz — seznam lokací s počítadlem,
+po rozkliknutí položky se zaškrtávátky.
+
+> **Sken vs. zaškrtnutí.** Sloupec `Jak` v listu rozlišuje `sken` a `ručně`.
+> Sken je důkaz, odklik je tvrzení. Bez toho by nikdo nezjistil, jestli
+> skladník u regálu vůbec byl.
+
+Do inventury patří i **poškozené a přichystané** kusy — fyzicky na skladě
+leží a bez nich by vyšly jako chybějící.
+
+#### Stroj nalezený jinde
+
+Není rozdíl, je to **přeskladnění**. Zapíše se jako `nalezeno jinde` a zásobě
+se rovnou opraví lokace. Nezaskladněný kus nalezený na regále se tím zároveň
+zaskladní.
+
+Mimo inventuru je na výběrové obrazovce **Přeskladnit stroj** — naskenuje se
+stroj a nová lokace. Bez toho by se lokace opravila až při příští inventuře.
+
+#### Něco navíc: dopříjem
+
+Skladník naskenuje stroj nebo PSP, co v soupisu není. Když se to najde
+v listu `DATA`, **dopřijme se** — zapíše se datum a čas příjmu a položka
+se přidá do zásoby, pokud doklad míří na CS.
+
+> ⚠ **Tohle je jediné místo, kde rotace píše do WMS listu `DATA`.** Jinde se
+> tomu důsledně vyhýbáme. Tady to jinak nejde: dopříjem musí být vidět i ve
+> WMS, jinak bude zásilka pořád vedená jako nepřijatá.
+>
+> Dvě pojistky: píše se jen do **prázdné** buňky (co už WMS zapsal, zůstane)
+> a celé se to vypne vlastností `INVENTURA_ZAPIS_DATA` = `NE`.
+
+#### Chybí doklad PSP
+
+Z inventury doklady nevznikají — vystavit PSP umí jen odbyt. Tlačítko
+**Není doklad PSP** pošle e-mail na `EMAIL_DOKLADY` s tím, co vytisknout.
+
+#### Uzavření
+
+Spočítá se, zapíše do listu `INVENTURY` a odejde e-mail na `EMAIL_INVENTURA`
+se třemi seznamy: co chybí, co je navíc, co se našlo jinde.
+
+Vlastnosti skriptu: `EMAIL_INVENTURA` (výsledek), `EMAIL_DOKLADY` (žádost
+o vytištění PSP), `INVENTURA_ZAPIS_DATA` (`NE` vypne zápis do `DATA`).
+Bez e-mailových adres se použije `EMAIL_PSP`.
+
+> Na jeden sklad a druh může běžet **jen jedna** inventura. Druhá se nezahájí,
+> dokud se první neuzavře.
+
+> ⚠ **Omezení u převozu:** list `DATA` neříká, na **kterém** CS zásilka leží —
+> zná jen odkud a kam jede. Soupis je proto společný pro obě CS a co se
+> nenajde tady, může ležet na druhém skladu. Stojí to v e-mailu s výsledkem.
+
 ### Historie: list `ROTACE_POHYBY`
 
 Zásoba ukazuje jen **stav teď**. Jakmile se přepíše, předchozí hodnota je pryč

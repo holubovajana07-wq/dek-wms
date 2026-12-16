@@ -13,7 +13,7 @@ function doGet(e) {
       // Verzi zvyšovat při každé změně backendu – podle ní se pozná,
       // jestli je nasazená aktuální verze, nebo běží stará.
       case 'ping':
-        return json_({ ok: true, verze: '3.4', cas: new Date() });
+        return json_({ ok: true, verze: '3.5', cas: new Date() });
       case 'sklady':
         return json_({ ok: true, sklady: Object.keys(SKLADY).map(k => ({ kod: k, nazev: SKLADY[k] })) });
       case 'uzivatele':
@@ -32,6 +32,17 @@ function doGet(e) {
       case 'vydej': return json_(apiVydej_(p.id, p.stroj, p.sada, kdo));
       case 'sada': return json_({ ok: true, sada: sadyKeStroji_(p.psk, p.pp) });
       case 'vratDoSkladu': return json_(apiVratDoSkladu_(p.id, p.duvod, kdo));
+
+      // ---- inventura ----
+      case 'inventura': return json_(invSeznam_(p.druh, kdo));
+      case 'invZahaj': return json_({ ok: true, beh: invZahaj_(p.druh, kdo) });
+      case 'invOznac': return json_({
+        ok: true, polozka: invOznac_(p.id, p.klic, p.lokace, p.jak, kdo) });
+      case 'invNavic': return json_({ ok: true, polozka: invNavic_(p.id, p.kod, p.lokace, kdo) });
+      case 'invBezDokladu': return json_({
+        ok: true, vysledek: invChybiDoklad_(p.id, p.klic, p.poznamka, kdo) });
+      case 'invUzavri': return json_({ ok: true, vysledek: invUzavri_(p.id, kdo) });
+      case 'preskladni': return json_({ ok: true, polozka: invPreskladni_(p.klic, p.lokace, kdo) });
       case 'nesplneno': return json_(apiNesplneno_(p.id, p.duvod, kdo));
       case 'doklad': return json_(apiDoklad_(p.kod, kdo));
       case 'prijem': return json_(apiPrijem_(p.psp, p.klic, p.lokace, kdo));
