@@ -371,15 +371,27 @@ function tscZapisPoznamku_(idRezervace, poznamka) {
   throw new Error('Zápis poznámky neprošel: ' + pokusy.join(' | '));
 }
 
-/** Varianty, kterými se dá na tomhle OData zkusit zapsat poznámka. */
+/**
+ * Varianty, kterými se dá zkusit zapsat poznámka.
+ *
+ * ⚠ Zápis NENÍ sloveso PATCH – na to rozhraní odpovídá 404. Je to
+ * pojmenovaná **akce** `Patch`, vázaná na rezervaci, takže se volá
+ * POSTem na `/Reservation(…)/TSC.API.ODATA.Patch`. Zjištěno z metadat
+ * (`tscTest6Rozhrani`, `tscTest7Akce`), ne odhadem.
+ *
+ * Holý PATCH zůstává jako poslední pokus pro případ, že by se rozhraní
+ * změnilo; stojí jeden dotaz a vypíše se, jak dopadl.
+ */
+const TSC_JMENNY_PROSTOR = 'TSC.API.ODATA';
+
 function tscCestyZapisu_(id) {
   const varianty = [];
   tscCestyRezervace_(id).forEach(cesta => {
-    varianty.push({ popis: 'PATCH ' + cesta, cesta: cesta, metoda: 'patch' });
-    varianty.push({ popis: 'POST+override ' + cesta, cesta: cesta,
-      metoda: 'post', override: 'PATCH' });
-    varianty.push({ popis: 'PATCH ' + cesta.replace('/Reservation(', '/Reservations('),
-      cesta: cesta.replace('/Reservation(', '/Reservations('), metoda: 'patch' });
+    varianty.push({ popis: 'akce Patch na ' + cesta,
+      cesta: cesta + '/' + TSC_JMENNY_PROSTOR + '.Patch', metoda: 'post' });
+    varianty.push({ popis: 'akce Patch (bez prostoru) na ' + cesta,
+      cesta: cesta + '/Patch', metoda: 'post' });
+    varianty.push({ popis: 'holý PATCH ' + cesta, cesta: cesta, metoda: 'patch' });
   });
   return varianty;
 }

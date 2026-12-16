@@ -358,3 +358,59 @@ function tscTest6Rozhrani() {
 
   return testTscVypis_(radky);
 }
+
+// ------------------------------------------------------------
+// 7. Jak se akce Patch volá – taky jen čte
+// ------------------------------------------------------------
+// Test 6 našel `<Action Name="Patch">`. Zápis tedy není HTTP sloveso,
+// ale pojmenovaná akce. K jejímu zavolání je potřeba vědět dvě věci:
+// jmenný prostor (je součástí adresy) a jaké parametry bere.
+
+function tscTest7Akce() {
+  const radky = ['=== 7. PODPIS AKCE PATCH ==='];
+
+  try {
+    const odpoved = UrlFetchApp.fetch(TSC_API_V1 + '/$metadata', {
+      method: 'get',
+      headers: { Authorization: 'Bearer ' + tscToken_() },
+      muteHttpExceptions: true
+    });
+    const popis = odpoved.getContentText();
+
+    const jmennyProstor = popis.match(/<Schema[^>]*Namespace="([^"]+)"/);
+    radky.push('Jmenný prostor: ' + (jmennyProstor ? jmennyProstor[1] : '(nenalezen)'));
+
+    const kde = popis.indexOf('<Action Name="Patch"');
+    if (kde === -1) {
+      radky.push('❌ Akce Patch v metadatech není.');
+      return testTscVypis_(radky);
+    }
+
+    // Celá definice akce, ne jen její začátek – zajímají nás všechny
+    // parametry, a ty ExtCustomField* jich zabírají přes dvacet.
+    const konec = popis.indexOf('</Action>', kde);
+    const definice = popis.slice(kde, konec === -1 ? kde + 8000 : konec);
+
+    const parametry = (definice.match(/<Parameter Name="([^"]+)"/g) || [])
+      .map(p => p.replace(/<Parameter Name="/, '').replace(/"$/, ''));
+
+    const vlastniPole = parametry.filter(p => /^ExtCustomField/.test(p));
+    const ostatni = parametry.filter(p => !/^ExtCustomField/.test(p));
+
+    radky.push('Parametrů celkem: ' + parametry.length +
+      ' (z toho ExtCustomField*: ' + vlastniPole.length + ')');
+    radky.push('');
+    radky.push('Parametry mimo vlastní pole:');
+    ostatni.forEach(p => radky.push('   ' + p));
+
+    radky.push('');
+    radky.push(parametry.indexOf('Note') !== -1
+      ? '✅ Note mezi parametry JE – poznámka se zapíše touhle akcí.'
+      : '⚠ Note mezi parametry NENÍ – poznámka se bude muset zapsat jinudy.');
+
+  } catch (err) {
+    radky.push('❌ ' + err.message);
+  }
+
+  return testTscVypis_(radky);
+}
