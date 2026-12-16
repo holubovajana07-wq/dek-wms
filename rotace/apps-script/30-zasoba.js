@@ -19,15 +19,20 @@
 
 const ZS = {
   STROJ: 1, PSK: 2, NAZEV: 3, SKLAD: 4, LOKACE: 5, STAV: 6, POHYB: 7,
-  PP: 8, DOKLAD: 9, POZNAMKA: 10, KLIC: 11
+  PP: 8, DOKLAD: 9, POZNAMKA: 10, KLIC: 11,
+  // Pro který požadavek je kus přichystaný – tím je zamluvený.
+  POZADAVEK: 12
 };
-const ZS_POCET = 11;
+const ZS_POCET = 12;
 
 // Volné k výdeji. Až sem se stroj dostane zaskladněním na regál.
 const ZASOBA_NA_SKLADE = 'na skladě';
 // Přijato na CS, odloženo na hrubé lokaci, ale ještě ne na regále.
 // K výdeji se NENABÍZÍ – dokud nemá regál, nikdo ho ve skladu nenajde.
 const ZASOBA_PRIJATO = 'přijato';
+// Vychystaný k rampě pro konkrétní požadavek. Tím je ZAMLUVENÝ – žádný
+// jiný požadavek už ho nedostane, i když fyzicky pořád stojí na CS.
+const ZASOBA_PRICHYSTANO = 'přichystáno';
 const ZASOBA_VYDANO = 'vydáno';
 // Stroj s vadou v evidenci zůstává, ale k výdeji se nikdy nenabídne.
 const ZASOBA_POSKOZENO = 'poškozeno';
@@ -53,7 +58,8 @@ function zasobaVse_() {
       doklad: String(radek[ZS.DOKLAD - 1] || '').toUpperCase().trim(),
       poznamka: String(radek[ZS.POZNAMKA - 1] || '').trim(),
       // Řádky zapsané před zavedením klíče ho nemají – u stroje je to jeho ID.
-      klic: String(radek[ZS.KLIC - 1] || stroj).toUpperCase().trim()
+      klic: String(radek[ZS.KLIC - 1] || stroj).toUpperCase().trim(),
+      pozadavek: String(radek[ZS.POZADAVEK - 1] || '').toUpperCase().trim()
     };
   });
 }
@@ -97,7 +103,52 @@ function zasobaOznacVydano_(radek) {
   const list = list_(LIST_ZASOBA);
   list.getRange(radek, ZS.STAV).setValue(ZASOBA_VYDANO);
   list.getRange(radek, ZS.POHYB).setValue(new Date());
+  list.getRange(radek, ZS.POZADAVEK).setValue('');   // odjelo, zámluva padá
   list.getRange(radek, 1, 1, ZS_POCET).setBackground('#efefef');
+}
+
+/**
+ * Zamluvení kusu pro požadavek. Od téhle chvíle ho žádný jiný požadavek
+ * nedostane – ani ten, který hledá náhradu ve stejné skupině.
+ */
+function zasobaZamluv_(radek, idPozadavku, lokace) {
+  const list = list_(LIST_ZASOBA);
+  list.getRange(radek, ZS.LOKACE).setValue(String(lokace).toUpperCase().trim());
+  list.getRange(radek, ZS.STAV).setValue(ZASOBA_PRICHYSTANO);
+  list.getRange(radek, ZS.POZADAVEK).setValue(String(idPozadavku || '').toUpperCase());
+  list.getRange(radek, ZS.POHYB).setValue(new Date());
+  obarviZasobu_(list, radek, ZASOBA_PRICHYSTANO);
+}
+
+/**
+ * Vrácení přichystaného kusu zpátky do skladu.
+ *
+ * Stroj stojí u rampy, ne v regále – proto se NEVRACÍ rovnou mezi volné,
+ * ale do stavu „přijato". Tím spadne do Zaskladnění, kde mu skladník
+ * naskenuje regál. Jinak by v tabulce svítila lokace u rampy jako regál.
+ */
+function zasobaVratDoSkladu_(radek, duvod) {
+  const list = list_(LIST_ZASOBA);
+  list.getRange(radek, ZS.STAV).setValue(ZASOBA_PRIJATO);
+  list.getRange(radek, ZS.POZADAVEK).setValue('');
+  list.getRange(radek, ZS.POZNAMKA).setValue(duvod || 'vráceno z nakládky');
+  list.getRange(radek, ZS.POHYB).setValue(new Date());
+  obarviZasobu_(list, radek, ZASOBA_PRIJATO);
+}
+
+/** Zruší zámluvu všech kusů přichystaných pro daný požadavek. */
+function zasobaUvolniPozadavek_(idPozadavku, duvod) {
+  const id = String(idPozadavku || '').toUpperCase().trim();
+  if (!id) return 0;
+
+  let uvolneno = 0;
+  zasobaVse_().forEach(s => {
+    if (s.pozadavek !== id || s.stav !== ZASOBA_PRICHYSTANO) return;
+    zasobaVratDoSkladu_(s.radek, duvod);
+    uvolneno++;
+  });
+
+  return uvolneno;
 }
 
 /**
@@ -138,7 +189,7 @@ function zasobaPrijem_(udaje) {
 
   list.appendRow([
     stroj, psk, udaje.nazev || '', String(udaje.sklad).toUpperCase(),
-    lokace, stav, new Date(), kodPp, udaje.doklad || '', udaje.poznamka || '', klic
+    lokace, stav, new Date(), kodPp, udaje.doklad || '', udaje.poznamka || '', klic, ''
   ]);
 
   const radek = list.getLastRow();
@@ -181,6 +232,7 @@ function obarviZasobu_(list, radek, stav) {
   if (stav === ZASOBA_VYDANO) barva = '#efefef';
   else if (stav === ZASOBA_POSKOZENO) barva = '#f4cccc';
   else if (stav === ZASOBA_PRIJATO) barva = '#fff2cc';
+  else if (stav === ZASOBA_PRICHYSTANO) barva = '#cfe2f3';
 
   list.getRange(radek, 1, 1, ZS_POCET).setBackground(barva);
 }

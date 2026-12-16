@@ -13,7 +13,7 @@ function doGet(e) {
       // Verzi zvyšovat při každé změně backendu – podle ní se pozná,
       // jestli je nasazená aktuální verze, nebo běží stará.
       case 'ping':
-        return json_({ ok: true, verze: '3.3', cas: new Date() });
+        return json_({ ok: true, verze: '3.4', cas: new Date() });
       case 'sklady':
         return json_({ ok: true, sklady: Object.keys(SKLADY).map(k => ({ kod: k, nazev: SKLADY[k] })) });
       case 'uzivatele':
@@ -29,7 +29,9 @@ function doGet(e) {
     switch (p.action) {
       case 'seznam': return json_(apiSeznam_(kdo));
       case 'skupina': return json_(apiSkupina_(p.psk, kdo, p.krome));
-      case 'vydej': return json_(apiVydej_(p.id, p.stroj, kdo));
+      case 'vydej': return json_(apiVydej_(p.id, p.stroj, p.sada, kdo));
+      case 'sada': return json_({ ok: true, sada: sadyKeStroji_(p.psk, p.pp) });
+      case 'vratDoSkladu': return json_(apiVratDoSkladu_(p.id, p.duvod, kdo));
       case 'nesplneno': return json_(apiNesplneno_(p.id, p.duvod, kdo));
       case 'doklad': return json_(apiDoklad_(p.kod, kdo));
       case 'prijem': return json_(apiPrijem_(p.psp, p.klic, p.lokace, kdo));
@@ -90,7 +92,11 @@ function apiSeznam_(kdo) {
       nazev: radek[SL.NAZEV - 1],
       nakladka: formatNakladku_(radek[SL.NAKLADKA - 1]),
       lokace: vZasobe ? vZasobe.lokace : '',
-      naSklade: vZasobe ? vZasobe.stav === ZASOBA_NA_SKLADE : false
+      pp: vZasobe ? vZasobe.pp : '',
+      // Přichystaný pro tenhle požadavek je taky připravený k naložení.
+      naSklade: vZasobe ? (vZasobe.stav === ZASOBA_NA_SKLADE ||
+                           vZasobe.stav === ZASOBA_PRICHYSTANO) : false,
+      prichystano: radek[SL.PRICHYSTANO - 1] || ''
     });
   });
 
@@ -197,6 +203,72 @@ function apiZavada_(psp, klic, lokace, popis, kdo) {
   }
 }
 
+/**
+ * Vrácení přichystaného stroje zpátky do skladu.
+ *
+ * Nakládka nepřijela, pobočka si to rozmyslela, auto se nevešlo. Stroj stojí
+ * u rampy a bez téhle cesty by tam zůstal navěky – v tabulce zamluvený,
+ * ve skladu nenajitelný.
+ *
+ * Co se stane:
+ *   • zámluva padá, stroj dostane stav „přijato" → objeví se v Zaskladnění
+ *     s poznámkou, proč se vrátil, a skladník mu naskenuje regál
+ *   • požadavek se vrátí do Přípravy („v přípravě"), takže ho může někdo
+ *     vychystat znovu – i jiným kusem
+ */
+function apiVratDoSkladu_(id, duvod, kdo) {
+  if (!id) throw new Error('Chybí ID požadavku.');
+
+  const zamek = LockService.getScriptLock();
+  if (!zamek.tryLock(15000)) throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
+
+  try {
+    const list = list_(LIST_ROTACE);
+    const radek = najdiRadekPozadavku_(id);
+    if (!radek) throw new Error('Požadavek ' + id + ' v tabulce není.');
+
+    overSklad_(list, radek, kdo);
+
+    const stav = list.getRange(radek, SL.STAV).getValue();
+    if (stav !== STAV_K_VYDEJI) {
+      throw new Error('Vrátit jde jen přichystaný požadavek (tenhle je: ' + stav + ').');
+    }
+
+    const text = String(duvod || 'nakládka neproběhla').trim();
+    const uvolneno = zasobaUvolniPozadavek_(id, 'vráceno z nakládky – ' + text);
+
+    list.getRange(radek, SL.STAV).setValue(STAV_V_PRIPRAVE);
+    list.getRange(radek, SL.STROJ_SKUT).setValue('');
+    list.getRange(radek, SL.PRICHYSTANO).setValue('');
+    list.getRange(radek, SL.PRIPRAVENO).setValue('');
+
+    const poznamka = list.getRange(radek, SL.POZNAMKA);
+    const stavajici = String(poznamka.getValue() || '');
+    const zapis = 'Vráceno do skladu ' + formatDatumCas_(new Date()) + ': ' + text;
+    poznamka.setValue(stavajici ? stavajici + ' | ' + zapis : zapis);
+
+    obarviRadek_(list, radek);
+
+    zapisPohyb_({
+      akce: 'VRÁCENO DO SKLADU', sklad: kdo.sklad, klic: id,
+      stav: ZASOBA_PRIJATO, kdo: kdo.jmeno,
+      poznamka: text + ', uvolněno kusů: ' + uvolneno
+    });
+
+    log_('VRÁCENO DO SKLADU', id, 'OK', text + ', uvolněno ' + uvolneno + ', ' + kdo.jmeno);
+
+    return {
+      ok: true,
+      id: id,
+      uvolneno: uvolneno,
+      zprava: 'Vráceno. Stroj je v Zaskladnění – naskenuj mu regál. ' +
+        'Požadavek čeká zpátky v Přípravě.'
+    };
+  } finally {
+    zamek.releaseLock();
+  }
+}
+
 /** Vychystání stroje k rampě – dvojí sken a výběr, kam se přichystal. */
 function apiVyskladni_(id, stroj, lokace, prichystano, kdo) {
   const zamek = LockService.getScriptLock();
@@ -265,7 +337,7 @@ function apiZaskladni_(klic, lokace, kdo) {
 }
 
 /** Skladník naskenoval stroj – zapíše se výdej. */
-function apiVydej_(id, stroj, kdo) {
+function apiVydej_(id, stroj, sada, kdo) {
   if (!id) throw new Error('Chybí ID požadavku.');
   if (!stroj) throw new Error('Chybí ID stroje.');
 
@@ -299,7 +371,16 @@ function apiVydej_(id, stroj, kdo) {
       throw new Error('Stroj ' + naskenovany + ' je vedený jako poškozený, vydat ho nelze.' +
         (vZasobe.poznamka ? ' (' + vZasobe.poznamka + ')' : ''));
     }
-    if (vZasobe.stav !== ZASOBA_NA_SKLADE) throw new Error('Stroj ' + naskenovany + ' je už vydaný.');
+    // Přichystaný kus smí naložit jen ten požadavek, pro který se chystal.
+    // Bez téhle kontroly by u rampy stál jeden stroj pro dvě pobočky.
+    if (vZasobe.stav === ZASOBA_PRICHYSTANO &&
+        vZasobe.pozadavek && vZasobe.pozadavek !== String(id).toUpperCase().trim()) {
+      throw new Error('Stroj ' + naskenovany + ' je přichystaný pro požadavek ' +
+        vZasobe.pozadavek + ', ne pro tenhle. Vezmi jiný kus.');
+    }
+    if (vZasobe.stav !== ZASOBA_NA_SKLADE && vZasobe.stav !== ZASOBA_PRICHYSTANO) {
+      throw new Error('Stroj ' + naskenovany + ' je už vydaný.');
+    }
     if (vZasobe.sklad !== sklad) throw new Error('Stroj ' + naskenovany + ' leží na ' + vZasobe.sklad + ', ne na ' + sklad + '.');
 
     // Náhrada se smí vzít jen ze stejné skupiny.
@@ -322,12 +403,23 @@ function apiVydej_(id, stroj, kdo) {
 
     zasobaOznacVydano_(vZasobe.radek);
 
+    // Co skladník odklikl, že přiložil. Bez toho by se u reklamace nedalo
+    // zjistit, jestli nabíječka jela s sebou, nebo zůstala na CS.
+    const prilozeno = String(sada || '').split('|').map(t => t.trim()).filter(t => t);
+    if (prilozeno.length) {
+      const poznamka = list.getRange(radek, SL.POZNAMKA);
+      const stavajici = String(poznamka.getValue() || '');
+      const text = 'Přiloženo: ' + prilozeno.join(', ');
+      poznamka.setValue(stavajici ? stavajici + ' | ' + text : text);
+    }
+
     zapisPohyb_({
       akce: 'VÝDEJ', sklad: sklad, klic: vZasobe.klic, stroj: naskenovany,
       nazev: vZasobe.nazev, pp: vZasobe.pp, doklad: vZasobe.doklad,
       lokaceZ: vZasobe.lokace, stav: ZASOBA_VYDANO, kdo: kdo.jmeno,
       poznamka: 'požadavek ' + id + ', na ' + list.getRange(radek, SL.POBOCKA).getValue() +
-        (naskenovany !== pozadovany ? ', náhrada za ' + pozadovany : '')
+        (naskenovany !== pozadovany ? ', náhrada za ' + pozadovany : '') +
+        (prilozeno.length ? ' | přiloženo: ' + prilozeno.join(', ') : '')
     });
 
     log_('VÝDEJ', id, 'OK', naskenovany +

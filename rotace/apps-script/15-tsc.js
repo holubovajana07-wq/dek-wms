@@ -132,57 +132,121 @@ function tscSlozPoznamku_(stavajici, segment) {
   return text + TSC_ODDELOVAC + segment;
 }
 
+// Stavy, které se píšou do sloupce TSC v listu ROTACE. Začátek řetězce
+// rozhoduje, jestli to dohlídka zkusí znovu – proto jsou to konstanty.
+const TSC_STAV_OK = 'zapsáno';
+const TSC_STAV_CEKA = 'čeká na rezervaci';
+const TSC_STAV_CHYBA = 'CHYBA';
+const TSC_STAV_VYPNUTO = 'nanečisto';
+const TSC_STAV_BEZ_PRISTUPU = 'bez přístupu';
+
 /**
  * Hlavní vstup: k rezervaci na pobočku přidat poznámku o rotaci.
- * Volá se při zápisu požadavku do tabulky.
+ * Volá se při zápisu požadavku do tabulky a pak z dohlídky.
  *
  * Nikdy nevyhazuje chybu ven – rotace nesmí spadnout na tom, že TSC
- * neodpovídá. Co se stalo, se vždy zapíše do logu.
+ * neodpovídá. Vrací krátký stav, který se píše na řádek požadavku,
+ * takže je v tabulce na první pohled vidět, co se nezapsalo.
  */
 function tscPoznamkaKRotaci_(id, pobocka, stroj, nakladka) {
   const segment = String(pobocka).toUpperCase().trim() + ' ' + TSC_KATEGORIE +
     ' rotace ' + String(stroj).toUpperCase().trim();
+  const kdy = formatDatumCas_(new Date());
 
   try {
     if (!vlastnost_('TSC_USERNAME')) {
       log_('TSC POZNÁMKA', id, 'PŘESKOČENO',
         'Nejsou nastavené TSC_USERNAME / TSC_PASSWORD. Zapsalo by se: ' + segment);
-      return;
+      return TSC_STAV_BEZ_PRISTUPU + ' – chybí TSC_USERNAME';
     }
 
     const datum = nakladka instanceof Date ? nakladka : new Date(String(nakladka).replace(' ', 'T'));
     if (isNaN(datum)) {
       log_('TSC POZNÁMKA', id, 'CHYBA', 'Nečitelný termín nakládky: ' + nakladka);
-      return;
+      return TSC_STAV_CHYBA + ' – nečitelný termín nakládky';
     }
 
     const rezervace = tscNajdiRezervaci_(datum, pobocka);
     if (!rezervace) {
+      // Běžný stav, ne chyba: požadavek chodí dřív, než dispečer naplánuje
+      // nakládku. Dohlídka to zkusí znovu, dokud termín neuplyne.
       log_('TSC POZNÁMKA', id, 'NENALEZENO',
         'Na ' + Utilities.formatDate(datum, Session.getScriptTimeZone(), 'd.M.yyyy') +
-        ' není rezervace na ' + pobocka + '. Zapsalo by se: ' + segment);
-      return;
+        ' zatím není rezervace na ' + pobocka + '. Zkusí se znovu.');
+      return TSC_STAV_CEKA + ' (naposledy ' + kdy + ')';
     }
 
     const nova = tscSlozPoznamku_(rezervace.Note, segment);
     if (nova === rezervace.Note) {
       log_('TSC POZNÁMKA', id, 'OK', 'Poznámka už tam byla.');
-      return;
+      return TSC_STAV_OK + ' – už tam byla';
     }
 
     if (!tscZapisujeme_()) {
       log_('TSC POZNÁMKA', id, 'NANEČISTO',
         'Rezervace ' + rezervace.Id + ' | zapsalo by se: ' + nova +
         ' | zapnout vlastností TSC_ZAPIS = ANO');
-      return;
+      return TSC_STAV_VYPNUTO + ' – zapnout TSC_ZAPIS = ANO';
     }
 
     tscZapisPoznamku_(rezervace.Id, nova);
     log_('TSC POZNÁMKA', id, 'OK', 'Rezervace ' + rezervace.Id + ': ' + segment);
+    return TSC_STAV_OK + ' ' + kdy;
 
   } catch (err) {
     // TSC je cizí systém. Když nejede, rotace jede dál.
     log_('TSC POZNÁMKA', id, 'CHYBA', err.message + ' | zapsalo by se: ' + segment);
+    return TSC_STAV_CHYBA + ' – ' + err.message;
+  }
+}
+
+/** Má smysl zkoušet znovu? Hotové a nanečisto se nechává být. */
+function tscZkusitZnovu_(stav) {
+  const text = String(stav || '').trim();
+  if (!text) return true;
+  if (text.indexOf(TSC_STAV_OK) === 0) return false;
+  if (text.indexOf(TSC_STAV_VYPNUTO) === 0) return false;
+  return true;
+}
+
+/**
+ * Dohlídka: projde požadavky, u kterých se poznámka ještě nezapsala,
+ * a zkusí to znovu. Běží v minutové kontrole.
+ *
+ * Důvod: požadavek od půjčovny obvykle přijde dřív, než dispečer rezervaci
+ * na ten den vůbec založí. Jediný pokus při zápisu by tím pádem skoro vždy
+ * minul a o urgentu by se dispečink nedozvěděl.
+ *
+ * Zkouší se jen požadavky, které ještě nejsou odbavené a jejichž nakládka
+ * nebyla dřív než včera – po termínu už to nemá komu pomoct.
+ */
+function dohlednejTsc() {
+  const list = list_(LIST_ROTACE);
+  const posledni = list.getLastRow();
+  if (posledni < 2) return;
+
+  const hodnoty = list.getRange(2, 1, posledni - 1, SL_POCET).getValues();
+  const vcera = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  let zkouseno = 0, zapsano = 0;
+
+  hodnoty.forEach((radek, index) => {
+    const stav = radek[SL.STAV - 1];
+    if (stav !== STAV_V_PRIPRAVE && stav !== STAV_K_VYDEJI) return;
+    if (!tscZkusitZnovu_(radek[SL.TSC - 1])) return;
+
+    const nakladka = radek[SL.NAKLADKA - 1];
+    const datum = nakladka instanceof Date ? nakladka : new Date(String(nakladka).replace(' ', 'T'));
+    if (isNaN(datum) || datum < vcera) return;
+
+    zkouseno++;
+    const vysledek = tscPoznamkaKRotaci_(radek[SL.ID - 1], radek[SL.POBOCKA - 1],
+      radek[SL.STROJ_POZ - 1], datum);
+    list.getRange(index + 2, SL.TSC).setValue(vysledek);
+    if (String(vysledek).indexOf(TSC_STAV_OK) === 0) zapsano++;
+  });
+
+  if (zkouseno) {
+    Logger.log('Dohlídka TSC: zkoušeno ' + zkouseno + ', zapsáno ' + zapsano + '.');
   }
 }
 

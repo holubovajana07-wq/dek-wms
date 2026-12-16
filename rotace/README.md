@@ -336,8 +336,67 @@ je dlouhý a dva podobné stroje se v něm pletou.
 
 Zkouška nanečisto: spustit `zkusTscPoznamku()`.
 
+**Jak dopadl zápis, je vidět na řádku požadavku** ve sloupci `TSC`:
+
+| Hodnota | Co znamená | Zkusí se znovu |
+|---|---|---|
+| `zapsáno …` | hotovo | ne |
+| `čeká na rezervaci …` | rezervace na ten den ještě není | **ano** |
+| `CHYBA – …` | TSC neodpovědělo nebo odmítlo | **ano** |
+| `nanečisto …` | zápis je vypnutý | ne |
+| `bez přístupu …` | nejsou vyplněné `TSC_USERNAME` | **ano** |
+
+Požadavek obvykle přijde **dřív, než dispečer rezervaci vůbec založí** —
+jediný pokus při zápisu by tím pádem skoro vždy minul. Proto v minutové
+kontrole běží **dohlídka `dohlednejTsc()`**: projde požadavky, u kterých se
+poznámka ještě nezapsala, a zkouší to znovu, dokud termín nakládky neuplyne.
+
 Popis API je v AI OS: `02_datove-zdroje/tsc-api.md`
 a `10_doprava/tsc/rezervace-dispecer.md`.
+
+### Zámluva: jeden kus pro jeden požadavek
+
+Vychystaný stroj dostane stav **`přichystáno`** a do sloupce `Pro požadavek`
+se zapíše ID požadavku. Od té chvíle ho **žádný jiný požadavek nedostane** —
+ani jako náhradu ze stejné skupiny. Výdej cizí zámluvu odmítne.
+
+Bez toho by u rampy stál jeden stroj pro dvě pobočky.
+
+Zámluva padá, když stroj odjede, když přijde **storno** požadavku, nebo když
+se stroj **vrátí do skladu**.
+
+### Vrácení do skladu
+
+Nakládka nepřijela, auto se nevešlo, pobočka si to rozmyslela. Ve Výdeji je
+na kartě tlačítko **Vrátit do skladu** a výběr důvodu. Pak:
+
+- zámluva padá a stroj dostane stav **`přijato`** → objeví se v **Zaskladnění**
+  s poznámkou, proč se vrátil, a skladník mu naskenuje regál;
+- požadavek se vrátí do **Přípravy** a dá se vychystat znovu, klidně jiným kusem.
+
+> Stroj se nevrací rovnou mezi volné schválně — stojí u rampy, ne v regále.
+> Kdyby se vrátil jako `na skladě`, svítila by v tabulce lokace u rampy
+> jako regál a nikdo by ho pak nenašel.
+
+### Co jede se strojem: list `SADY`
+
+Půjčovna dodala soupis vazeb pro 1. fázi (681 řádků). Tři druhy:
+
+| Typ vazby | Co to je | V aplikaci |
+|---|---|---|
+| **Příslušenství** | jede se strojem **vždy** — kufr, akumulátor, nabíječka | **předzaškrtnuté** |
+| **Doplňky** | jen někdy, určuje PM — vozík, redukce | zaškrtne skladník |
+| **Související** | stroje, co jedou spolu — pila + kotouč | zaškrtne skladník |
+
+Při výdeji se pod strojem vypíšou a skladník **odklikne, co přiložil**.
+Zapíše se to do poznámky požadavku i do `ROTACE_POHYBY` — bez toho by se
+při reklamaci nedalo zjistit, jestli nabíječka jela s sebou.
+
+Vazby žijí **v listu, ne v kódu** — PM je bude měnit a kvůli každé změně
+se nebude nasazovat nová verze. Naplní se jednorázově funkcí `naplnSady()`.
+
+> Tenhle soupis je zároveň hledaný **převodník PSK ↔ PP** — má obojí
+> na jednom řádku.
 
 ### Historie: list `ROTACE_POHYBY`
 
@@ -363,11 +422,9 @@ Přehled: spustit `prehledPohybu()`.
 |---|---|---|
 | `přijato` | na CS, odloženo na hrubé lokaci, bez regálu | ne |
 | `na skladě` | zaskladněno na regále | **ano** |
+| `přichystáno` | vychystáno u rampy, zamluveno pro požadavek | jen pro ten požadavek |
 | `poškozeno` | přijelo s vadou, jen evidence | ne |
 | `vydáno` | odjelo na pobočku | ne |
-
-Vychystaný stroj zůstává `na skladě` — pořád je na CS, jen leží u rampy
-místo v regále. Pozná se podle toho, že jeho požadavek je `k výdeji`.
 
 ### Stavy požadavku v listu `ROTACE`
 

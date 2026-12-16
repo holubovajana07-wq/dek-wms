@@ -82,6 +82,13 @@
   /* 208 kódů regálů – ve dvou sloupcích se jimi dá projet palcem. */
   .mrizka-lokaci{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
   .mrizka-lokaci button{margin:0;font-size:16px;padding:14px 0}
+  /* Zaškrtávátka sady – velká, mačkají se v rukavici. */
+  .sada-radek{
+    display:flex;align-items:center;gap:14px;padding:12px 0;
+    border-bottom:1px solid #eee;font-size:16px;
+  }
+  .sada-radek:last-child{border-bottom:0}
+  .sada-radek input{width:28px;height:28px;flex:0 0 28px;margin:0}
   .odznak{
     display:inline-block;background:var(--cervena);color:#fff;
     border-radius:20px;padding:2px 12px;font-size:13px;font-weight:700;
@@ -110,7 +117,7 @@
 
 <script src="konfigurace.js"></script>
 <script>
-const VERZE = '3.3';
+const VERZE = '3.4';
 
 let stav = {
   url: (typeof ROTACE_URL !== 'undefined' && ROTACE_URL) ? ROTACE_URL : '',
@@ -601,13 +608,23 @@ function vykresliSeznam(zprava, typZpravy){
   });
 }
 
-function otevriPolozku(index, zDoteku){
+async function otevriPolozku(index, zDoteku){
   const p = stav.polozky[index];
   if(!p) return;
   stav.aktualni = p;
 
   hlavicka('Naložit ' + p.pobocka, stav.sklad);   // zastaví i samočinné obnovování
-  document.getElementById('obsah').innerHTML =
+
+  // Co ke stroji patří. Příslušenství jede vždycky, proto je předzaškrtnuté;
+  // doplňky a související stroje rozhoduje PM, ty se zaškrtávají ručně.
+  let sada = [];
+  try{
+    const data = await zavolej('sada', { psk: p.psk || '', pp: p.pp || '' });
+    sada = data.sada || [];
+  }catch(e){ /* bez sady se naložit dá, jen se nic neodklikne */ }
+  stav.sada = sada;
+
+  let html =
     '<div class="karta prio">' +
       '<div class="udaj'+(jePozde(p.nakladka)?' pozde':'')+'">NUTNO NALOŽIT: ' +
         h(formatNakladka(p.nakladka)) + '</div>' +
@@ -616,14 +633,35 @@ function otevriPolozku(index, zDoteku){
       '<div class="nazev">'+h(p.nazev || p.psk)+'</div>' +
       '<div class="udaj">NA POBOČKU: '+h(p.pobocka)+'</div>' +
       '<div class="radek"><span class="popisek">lokace</span><strong>'+h(p.lokace || '—')+'</strong></div>' +
-    '</div>' +
+    '</div>';
+
+  if(sada.length){
+    html += '<div class="karta">' +
+            '<div class="oddelovac" style="margin-top:0">Co jede se strojem' +
+            '<br><span class="popisek">odklikni, co jsi přiložil</span></div>' +
+            sada.map(function(s, i){
+              return '<label class="sada-radek">' +
+                '<input type="checkbox" class="sada-volba" data-nazev="'+h(s.nazev)+'"' +
+                  (s.vzdy ? ' checked' : '') + '>' +
+                '<span><strong>'+h(s.nazev)+'</strong>' +
+                  (s.mnozstvi ? ' × '+h(s.mnozstvi) : '') +
+                  '<br><span class="popisek">'+h(s.typ)+'</span></span>' +
+                '</label>';
+            }).join('') +
+            '</div>';
+  }
+
+  html +=
     '<div class="karta">' +
       '<input id="poleSken" autocomplete="off" placeholder="sken stroje">' +
       '<button id="tlacitkoPotvrd">Potvrdit naložení</button>' +
       '<button class="vedlejsi" id="tlacitkoSkupina">Jiný kus ze skupiny</button>' +
+      '<button class="vedlejsi" id="tlacitkoVratit">Vrátit do skladu</button>' +
       '<button class="vedlejsi" id="tlacitkoNelze">Nelze vydat</button>' +
       '<button class="vedlejsi" onclick="vykresliSeznam()">Zpět</button>' +
     '</div>';
+
+  document.getElementById('obsah').innerHTML = html;
 
   const pole = document.getElementById('poleSken');
   if(zDoteku) pole.focus();
@@ -639,7 +677,65 @@ function otevriPolozku(index, zDoteku){
 
   document.getElementById('tlacitkoPotvrd').addEventListener('click', odesliSken);
   document.getElementById('tlacitkoSkupina').addEventListener('click', ukazSkupinu);
+  document.getElementById('tlacitkoVratit').addEventListener('click', vratDoSkladu);
   document.getElementById('tlacitkoNelze').addEventListener('click', nelzeVydat);
+}
+
+/** Co skladník odklikl, že přiložil – jedním řetězcem, oddělené svislítkem. */
+function zaskrtnutaSada(){
+  const vybrane = [];
+  document.querySelectorAll('.sada-volba').forEach(function(volba){
+    if(volba.checked) vybrane.push(volba.getAttribute('data-nazev'));
+  });
+  return vybrane.join('|');
+}
+
+// ---------- vrácení do skladu ----------
+// Nakládka nepřijela, auto se nevešlo, pobočka si to rozmyslela. Stroj stojí
+// u rampy a bez téhle cesty by tam zůstal navěky – v tabulce zamluvený,
+// ve skladu nenajitelný.
+
+function vratDoSkladu(){
+  hlavicka('Vrátit do skladu', stav.sklad);
+
+  const duvody = [
+    'NAKLADKA NEPRIJELA',
+    'AUTO SE NEVESLO',
+    'POBOCKA ZRUSILA',
+    'SPATNY KUS'
+  ];
+
+  let html = pruh('pozor',
+    'Stroj se vrátí do Zaskladnění – naskenuješ mu regál. Požadavek se vrátí ' +
+    'do Přípravy a dá se vychystat znovu, klidně jiným kusem.') +
+    '<div class="karta prio">' +
+      '<div class="velke">'+h(stav.aktualni.stroj)+'</div>' +
+      '<div class="nazev">'+h(stav.aktualni.nazev || stav.aktualni.psk)+'</div>' +
+      '<div class="udaj">NA POBOČKU: '+h(stav.aktualni.pobocka)+'</div>' +
+    '</div>' +
+    '<div class="oddelovac">Proč se vrací</div>';
+
+  duvody.forEach(function(d){
+    html += '<button class="vedlejsi vraceni" data-duvod="'+h(d)+'">'+h(d)+'</button>';
+  });
+  html += '<button class="vedlejsi" onclick="otevriPolozku(stav.polozky.indexOf(stav.aktualni), true)">Zpět</button>';
+
+  document.getElementById('obsah').innerHTML = html;
+
+  document.querySelectorAll('.vraceni').forEach(function(tlacitko){
+    tlacitko.addEventListener('click', async function(){
+      this.disabled = true;
+      try{
+        const data = await zavolej('vratDoSkladu', {
+          id: stav.aktualni.id, duvod: this.getAttribute('data-duvod')
+        });
+        nactiSeznam(data.zprava, 'pozor');
+      }catch(err){
+        this.disabled = false;
+        document.getElementById('obsah').insertAdjacentHTML('afterbegin', pruh('chyba', err.message));
+      }
+    });
+  });
 }
 
 async function odesliSken(){
@@ -653,7 +749,9 @@ async function odesliSken(){
   document.getElementById('spodek').innerHTML = '<button disabled>Ukládám…</button>';
 
   try{
-    const data = await zavolej('vydej', { id: stav.aktualni.id, stroj: stroj });
+    const data = await zavolej('vydej', {
+      id: stav.aktualni.id, stroj: stroj, sada: zaskrtnutaSada()
+    });
 
     // Skladník je hotový. PSP vystavuje SO, jemu o tom odejde e-mail.
     nactiSeznam(

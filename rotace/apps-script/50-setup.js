@@ -13,7 +13,7 @@ function nastavTabulku() {
     'ID požadavku', 'Ticket', 'Přijato', 'Sklad', 'Pobočka',
     'ID stroje požadované', 'PSK', 'Název položky', 'Nakládka plán', 'Stav',
     'ID stroje skutečné', 'Lokace', 'WMS výdej', 'PSP', 'Uzavřeno',
-    'Poznámka', 'Režim', 'Odpověď na', 'Přichystáno na', 'Vyskladněno'
+    'Poznámka', 'Režim', 'Odpověď na', 'Přichystáno na', 'Vyskladněno', 'TSC'
   ];
   const listRotace = zalozList_(ss, LIST_ROTACE, hlavickaRotace);
 
@@ -28,7 +28,7 @@ function nastavTabulku() {
 
   const hlavickaZasoby = [
     'ID stroje', 'PSK', 'Název', 'Sklad', 'Lokace', 'Stav', 'Poslední pohyb',
-    'PP', 'Doklad', 'Poznámka', 'Klíč'
+    'PP', 'Doklad', 'Poznámka', 'Klíč', 'Pro požadavek'
   ];
   const listZasoby = zalozList_(ss, LIST_ZASOBA, hlavickaZasoby);
 
@@ -42,6 +42,7 @@ function nastavTabulku() {
   }
 
   zalozList_(ss, LIST_ZAVADY, ZAVADY_HLAVICKA);
+  zalozList_(ss, LIST_SADY, SADY_HLAVICKA);
   zalozList_(ss, LIST_POHYBY_ROTACE, POHYBY_HLAVICKA);
   zalozList_(ss, LIST_LOG, ['Čas', 'Akce', 'Klíč', 'Výsledek', 'Poznámka']);
 
@@ -126,7 +127,7 @@ function naplnZkusebniZasobu() {
       radky.push([
         stroj, psk, nazev, sklad,
         ZKUSEBNI_LOKACE[poradi % ZKUSEBNI_LOKACE.length],
-        ZASOBA_NA_SKLADE, '', '', '', '', stroj
+        ZASOBA_NA_SKLADE, '', '', '', '', stroj, ''
       ]);
       poradi++;
     });
@@ -217,7 +218,7 @@ function kontrolaNastaveni() {
     const ss = tabulka_();
     zpravy.push('Tabulka: ' + ss.getName());
     [LIST_ROTACE, LIST_ZASOBA, LIST_ZAVADY, LIST_POHYBY_ROTACE, LIST_LOKACE,
-     LIST_LOG, LIST_CONTROL, LIST_UZIVATELE].forEach(nazev => {
+     LIST_SADY, LIST_LOG, LIST_CONTROL, LIST_UZIVATELE].forEach(nazev => {
       zpravy.push('List ' + nazev + ': ' + (ss.getSheetByName(nazev) ? 'je' : '❌ chybí'));
     });
     zpravy.push('Strojů v zásobě: ' + Math.max(0, list_(LIST_ZASOBA).getLastRow() - 1));

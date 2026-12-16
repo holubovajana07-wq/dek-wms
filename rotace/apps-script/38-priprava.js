@@ -135,12 +135,14 @@ function pripravaVyskladni_(id, stroj, lokace, prichystano, kdo) {
   obarviRadek_(list, radek);
 
   // Stroj je pořád na CS, jen už ne na regále – leží u rampy a čeká na auto.
-  presunVZasobe_(vZasobe, kam);
+  // Zároveň je od téhle chvíle ZAMLUVENÝ pro tenhle požadavek: žádný jiný
+  // ho nedostane, ani jako náhradu ze stejné skupiny.
+  zasobaZamluv_(vZasobe.radek, id, kam);
 
   zapisPohyb_({
     akce: 'VYSKLADNĚNÍ', sklad: sklad, klic: vZasobe.klic, stroj: naskenovany,
     nazev: vZasobe.nazev, pp: vZasobe.pp, doklad: vZasobe.doklad,
-    lokaceZ: vZasobe.lokace, lokaceNa: kam, stav: ZASOBA_NA_SKLADE, kdo: kdo.jmeno,
+    lokaceZ: vZasobe.lokace, lokaceNa: kam, stav: ZASOBA_PRICHYSTANO, kdo: kdo.jmeno,
     poznamka: 'požadavek ' + id + ', na ' + list.getRange(radek, SL.POBOCKA).getValue() +
       (naskenovany !== pozadovany ? ', náhrada za ' + pozadovany : '')
   });
@@ -175,6 +177,8 @@ function pripravaVyskladniPrislusenstvi_(klic, lokace, prichystano, kdo) {
   overSkenLokace_(lokace, vZasobe);
   const kam = overHrubouLokaci_(prichystano, kdo.sklad);
 
+  // Příslušenství se neváže na požadavek – jede s tím strojem, se kterým
+  // ho skladník odnesl. Zámluva by ho jen zamkla a nikdo by ji nerušil.
   presunVZasobe_(vZasobe, kam);
 
   zapisPohyb_({

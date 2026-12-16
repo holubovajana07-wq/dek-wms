@@ -9,9 +9,11 @@ const SL = {   // sloupce listu ROTACE (1 = A)
   STROJ_SKUT: 11, LOKACE: 12, VYDEJ: 13, PSP: 14, UZAVRENO: 15,
   POZNAMKA: 16, REZIM: 17, ODPOVED_NA: 18,
   // Příprava: kam skladník stroj přichystal a kdy ho vyskladnil.
-  PRICHYSTANO: 19, PRIPRAVENO: 20
+  PRICHYSTANO: 19, PRIPRAVENO: 20,
+  // Jak dopadl zápis poznámky k rezervaci v TSC – ať je to vidět na řádku.
+  TSC: 21
 };
-const SL_POCET = 20;
+const SL_POCET = 21;
 
 /**
  * Rozebere blok klíč: hodnota z těla požadavku.
@@ -162,6 +164,9 @@ function nactiPozadavky() {
     // do tabulky – pak odejde odpověď pobočce a ticket se uzavře.
     try { dokonciPodlePsp(); } catch (err) { log_('DOKONČENÍ PODLE PSP', '', 'CHYBA', err.message); }
 
+    // A jestli se mezitím neobjevila rezervace, ke které patří poznámka.
+    try { dohlednejTsc(); } catch (err) { log_('DOHLÍDKA TSC', '', 'CHYBA', err.message); }
+
     if (zapsano || chyb) {
       log_('SOUHRN', '', 'OK', 'zapsáno: ' + zapsano + ', přeskočeno: ' + preskoceno + ', chyb: ' + chyb);
     }
@@ -187,9 +192,21 @@ function zapisPozadavek_(pole, ticketId) {
       log_('STORNO POZDĚ', id, 'CHYBA', 'Stroj už je naložený, storno se neprovedlo');
       return 'preskoceno';
     }
+    // Kus mohl být už vychystaný a zamluvený. Bez uvolnění by zůstal
+    // zamčený pro požadavek, který se nikdy nenaloží.
+    const uvolneno = zasobaUvolniPozadavek_(id, 'storno požadavku ' + id);
+
     list.getRange(radek, SL.STAV).setValue(STAV_ZRUSENO);
     obarviRadek_(list, radek);
-    log_('STORNO', id, 'OK', '');
+    log_('STORNO', id, 'OK', uvolneno ? 'uvolněno kusů: ' + uvolneno : '');
+
+    if (uvolneno) {
+      zapisPohyb_({
+        akce: 'STORNO', sklad: String(list.getRange(radek, SL.SKLAD).getValue()),
+        klic: id, stav: ZASOBA_PRIJATO, kdo: 'robot',
+        poznamka: 'storno požadavku, uvolněno kusů: ' + uvolneno
+      });
+    }
     return 'zapsano';
   }
 
@@ -216,7 +233,8 @@ function zapisPozadavek_(pole, ticketId) {
     '',
     (pole['rezim'] || 'OSTRY').toUpperCase(),
     pole['odpoved na'] || '',     // adresa aplikace půjčovny, chodí jí kopie
-    '', ''                        // přichystáno kam, kdy vyskladněno
+    '', '',                       // přichystáno kam, kdy vyskladněno
+    ''                            // stav zápisu do TSC
   ];
 
   const cilovy = radek || list.getLastRow() + 1;
@@ -229,7 +247,9 @@ function zapisPozadavek_(pole, ticketId) {
 
   // Dispečink musí u rezervace vidět, že na pobočku jede urgent z půjčovny.
   // Nikdy to nesmí shodit zápis požadavku – TSC je cizí systém.
-  tscPoznamkaKRotaci_(id, pole['pobocka'], pole['id stroje'], pole['nakladka']);
+  // Jak to dopadlo, se píše na řádek; co se nepovedlo, zkusí dohlídka znovu.
+  list.getRange(cilovy, SL.TSC).setValue(
+    tscPoznamkaKRotaci_(id, pole['pobocka'], pole['id stroje'], pole['nakladka']));
 
   odpovezPrijato_(ticketId, id, pole);
   presunDoFrontyRotace_(ticketId, id);
