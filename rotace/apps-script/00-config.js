@@ -69,7 +69,7 @@ const SKLADY = {
 // Čtečka má svoje číslo v index.html (nasazuje se zvlášť, přes GitHub
 // Pages) a v ozubeném kolečku se obě porovnají. Stará čtečka proti novému
 // robotovi je zrada, kterou nikdo nepozná, dokud něco neselže.
-const VERZE_BACKENDU = '3.7';
+const VERZE_BACKENDU = '3.8';
 
 /**
  * Práce, při které si dva skladníci nesmí vlézt do zelí.
