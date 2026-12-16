@@ -27,7 +27,8 @@ function nastavTabulku() {
   }
 
   const hlavickaZasoby = [
-    'ID stroje', 'PSK', 'Název', 'Sklad', 'Lokace', 'Stav', 'Poslední pohyb', 'PP'
+    'ID stroje', 'PSK', 'Název', 'Sklad', 'Lokace', 'Stav', 'Poslední pohyb',
+    'PP', 'Doklad', 'Poznámka', 'Klíč'
   ];
   const listZasoby = zalozList_(ss, LIST_ZASOBA, hlavickaZasoby);
 
@@ -40,11 +41,13 @@ function nastavTabulku() {
     Logger.log('Doplněny sloupce zásoby: ' + chybi.join(', '));
   }
 
+  zalozList_(ss, LIST_ZAVADY, ZAVADY_HLAVICKA);
   zalozList_(ss, LIST_LOG, ['Čas', 'Akce', 'Klíč', 'Výsledek', 'Poznámka']);
   zalozList_(ss, LIST_CONTROL, ['Klíč', 'Hodnota']);
 
   SpreadsheetApp.flush();
-  Logger.log('Listy připravené: ' + [LIST_ROTACE, LIST_ZASOBA, LIST_LOG, LIST_CONTROL].join(', '));
+  Logger.log('Listy připravené: ' +
+    [LIST_ROTACE, LIST_ZASOBA, LIST_ZAVADY, LIST_LOG, LIST_CONTROL].join(', '));
 }
 
 function zalozList_(ss, nazev, hlavicka) {
@@ -86,7 +89,12 @@ const ZKUSEBNI_STROJE = [
   ['PSK0060', 'Bruska podlahová víceúčelová pr. 400 mm', ['8DK6', '4HR2']]
 ];
 
-const ZKUSEBNI_LOKACE = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7'];
+// Skutečné kódy regálů, ne vymyšlené – ať se zkušební zásoba chová stejně
+// jako ta ostrá a sedí na vytištěné štítky (lokace.html).
+const ZKUSEBNI_LOKACE = [
+  'H1-I-06-00', 'H1-I-06-01', 'H1-I-07-00', 'H1-I-08-02',
+  'V1-H-01', 'V1-H-02', 'V1-I-01'
+];
 
 function naplnZkusebniZasobu() {
   const list = list_(LIST_ZASOBA);
@@ -106,7 +114,7 @@ function naplnZkusebniZasobu() {
       radky.push([
         stroj, psk, nazev, sklad,
         ZKUSEBNI_LOKACE[poradi % ZKUSEBNI_LOKACE.length],
-        ZASOBA_NA_SKLADE, '', ''
+        ZASOBA_NA_SKLADE, '', '', '', '', stroj
       ]);
       poradi++;
     });
@@ -196,7 +204,7 @@ function kontrolaNastaveni() {
   try {
     const ss = tabulka_();
     zpravy.push('Tabulka: ' + ss.getName());
-    [LIST_ROTACE, LIST_ZASOBA, LIST_LOG, LIST_CONTROL, LIST_UZIVATELE].forEach(nazev => {
+    [LIST_ROTACE, LIST_ZASOBA, LIST_ZAVADY, LIST_LOG, LIST_CONTROL, LIST_UZIVATELE].forEach(nazev => {
       zpravy.push('List ' + nazev + ': ' + (ss.getSheetByName(nazev) ? 'je' : '❌ chybí'));
     });
     zpravy.push('Strojů v zásobě: ' + Math.max(0, list_(LIST_ZASOBA).getLastRow() - 1));

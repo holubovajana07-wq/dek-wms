@@ -2,17 +2,20 @@
 // Příjem na CS podle dokladu (PSP)
 // ============================================================
 // Skladník naskenuje stroj nebo doklad, aplikace z listu DATA vytáhne celý
-// doklad se všemi položkami, skladník zadá lokaci a stroj přibude do
-// ZASOBA_CS pod sklad, na který je přihlášený.
+// doklad se všemi položkami a on je jednu po druhé přijme. Lokace se v tomhle
+// kroku NEZADÁVÁ – řádek vznikne s lokací „nezaskladněno" a regál se doplní
+// až v kroku Zaskladnění.
 //
 // Proč podle dokladu a ne jen podle QR stroje: v QR je pouhé ID stroje.
 // Na dokladu je ke stroji i název položky a kód PP, takže se zásoba plní
 // kompletní a nemusí se nic dopisovat ručně.
 //
-// ⚠ ZAPISUJEME JEN DO ZASOBA_CS. Časy příjmu a výdeje v listu DATA patří
-// WMS – dva zapisovatelé nad jedním sloupcem by znamenaly dvojí příjem.
-// Na CS1 Úžice a CS1 Prostějov, kde WMS neběží, zůstanou tyhle sloupce
-// prázdné; zásobu rotace to nijak neomezuje.
+// ⚠ DO ZÁSOBY PATŘÍ JEN DOKLAD S VYKLÁDKOU NA CS (S09x). Stroj, co jede
+// z pobočky na pobočku přes CS, jen projíždí – ten se odbavuje ve WMS
+// a do zásoby nepatří. Tohle je jediné místo, kde se to rozhoduje.
+//
+// ⚠ ZAPISUJEME JEN DO ZASOBA_CS a ZAVADY. Časy příjmu a výdeje v listu DATA
+// patří WMS – dva zapisovatelé nad jedním sloupcem = dvojí příjem.
 
 /**
  * Sloupce listu DATA, které příjem potřebuje navíc proti DATA_SL.
@@ -54,6 +57,17 @@ function sloupceDataPrijem_() {
   };
 }
 
+/** Míří doklad na centrální sklad, nebo jen projíždí na pobočku? */
+function miriNaCS_(doKod) {
+  return KODY_SKLADU_CS.indexOf(String(doKod || '').toUpperCase().trim()) !== -1;
+}
+
+/** Příslušenství nemá ID stroje, a přesto se zaskladňuje – klíč mu dá doklad. */
+function klicPolozky_(psp, idStroje, poradi) {
+  const stroj = String(idStroje || '').toUpperCase().trim();
+  return stroj ? stroj : String(psp).toUpperCase() + '#' + poradi;
+}
+
 /**
  * Najde doklad podle naskenovaného kódu. Bere jak číslo PSP (celé i konec),
  * tak ID stroje – skladník tím pádem může skenovat, co má zrovna v ruce.
@@ -93,10 +107,13 @@ function prijemNajdiDoklad_(kod) {
 
   const zasoba = zasobaVse_();
   const doklad = { psp: cisloPsp, zKod: '', zMisto: '', doKod: '', doMisto: '', polozky: [] };
+  let poradi = 0;
 
   hodnoty.forEach(radek => {
     if (hod(radek, s.psp).toUpperCase() !== cisloPsp) return;
     if (s.storno > 0 && radek[s.storno - 1] === true) return;
+
+    poradi++;
 
     if (!doklad.zKod) {
       doklad.zKod = hod(radek, s.zKod).toUpperCase();
@@ -106,51 +123,176 @@ function prijemNajdiDoklad_(kod) {
     }
 
     const stroj = hod(radek, s.stroj).toUpperCase();
-    if (!stroj) return;   // příslušenství bez ID stroje se do zásoby nevede
+    const klic = klicPolozky_(cisloPsp, stroj, poradi);
+    const vZasobe = zasoba.filter(z => z.klic === klic)[0];
 
-    const vZasobe = zasoba.filter(z => z.stroj === stroj)[0];
     doklad.polozky.push({
+      poradi: poradi,
+      klic: klic,
       stroj: stroj,
       nazev: hod(radek, s.nazev),
       pp: hod(radek, s.pp).toUpperCase(),
-      naSklade: !!(vZasobe && vZasobe.stav === ZASOBA_NA_SKLADE),
-      lokace: vZasobe ? String(vZasobe.lokace || '') : ''
+      prijato: !!vZasobe,
+      stav: vZasobe ? vZasobe.stav : '',
+      lokace: vZasobe ? vZasobe.lokace : ''
     });
   });
+
+  doklad.naCS = miriNaCS_(doklad.doKod);
 
   return doklad.polozky.length ? doklad : null;
 }
 
+/** Jedna položka dokladu podle klíče – společný začátek příjmu i závady. */
+function prijemPolozka_(psp, klic) {
+  const doklad = prijemNajdiDoklad_(psp);
+  if (!doklad) throw new Error('Doklad ' + psp + ' se v tabulce nenašel.');
+
+  const hledany = String(klic || '').toUpperCase().trim();
+  const polozka = doklad.polozky.filter(p => p.klic === hledany)[0];
+  if (!polozka) throw new Error('Položka ' + hledany + ' na dokladu ' + doklad.psp + ' není.');
+
+  if (!doklad.naCS) {
+    throw new Error('Doklad ' + doklad.psp + ' míří na ' + (doklad.doKod || '—') +
+      ', ne na centrální sklad. Takový převoz odbavuje WMS, do zásoby nepatří.');
+  }
+
+  return { doklad: doklad, polozka: polozka };
+}
+
 /**
- * Zapíše příjem jednoho stroje do zásoby.
+ * Zapíše příjem jedné položky do zásoby – bez lokace.
  * Skupinu (PSK) dohledá z historie; když ji nezná, zapíše aspoň PP z dokladu,
  * aby šel stroj nabídnout jako náhrada podle PP.
  */
-function prijemZapis_(psp, idStroje, lokace, kdo) {
-  const stroj = String(idStroje || '').toUpperCase().trim();
-  if (!stroj) throw new Error('Chybí ID stroje.');
+function prijemZapis_(psp, klic, kdo) {
+  const { doklad, polozka } = prijemPolozka_(psp, klic);
 
-  const doklad = prijemNajdiDoklad_(psp || stroj);
-  if (!doklad) throw new Error('Doklad se v tabulce nenašel.');
+  const psk = polozka.stroj ? dohledejPsk_(polozka.stroj, polozka.nazev) : '';
 
-  const polozka = doklad.polozky.filter(p => p.stroj === stroj)[0];
-  if (!polozka) throw new Error('Stroj ' + stroj + ' na dokladu ' + doklad.psp + ' není.');
+  zasobaPrijem_({
+    klic: polozka.klic,
+    stroj: polozka.stroj,
+    psk: psk,
+    nazev: polozka.nazev,
+    sklad: kdo.sklad,
+    lokace: LOKACE_NEZASKLADNENO,
+    pp: polozka.pp,
+    doklad: doklad.psp
+  });
 
-  const psk = dohledejPsk_(stroj, polozka.nazev);
-  const kdeLokace = String(lokace || '').toUpperCase().trim();
-
-  zasobaPrijem_(stroj, psk, polozka.nazev, kdo.sklad, kdeLokace, polozka.pp);
-
-  log_('PŘÍJEM NA ČTEČCE', stroj, 'OK',
-    doklad.psp + ', ' + kdo.sklad + (kdeLokace ? ', lokace ' + kdeLokace : '') +
-    (psk ? ', ' + psk : ', bez PSK (PP ' + (polozka.pp || '—') + ')') +
+  log_('PŘÍJEM NA ČTEČCE', polozka.klic, 'OK',
+    doklad.psp + ', ' + kdo.sklad + ', čeká na zaskladnění' +
+    (polozka.stroj ? '' : ' (příslušenství)') +
     ', přijal ' + kdo.jmeno);
 
   return {
     psp: doklad.psp,
-    stroj: stroj,
+    klic: polozka.klic,
+    stroj: polozka.stroj,
     nazev: polozka.nazev,
-    lokace: kdeLokace,
-    zbyva: doklad.polozky.filter(p => p.stroj !== stroj && !p.naSklade).length
+    zbyva: doklad.polozky.filter(p => p.klic !== polozka.klic && !p.prijato).length
   };
+}
+
+/**
+ * Závada: stroj přijel poškozený a uskladnit ho nelze.
+ *
+ * Do zásoby se zapíše stejně jako každý jiný příjem na CS – aby o něm byl
+ * záznam v evidenci – jen ve stavu „poškozeno", takže se k výdeji nikdy
+ * nenabídne. Zároveň přibude řádek do listu ZAVADY a odejde e-mail.
+ */
+function prijemZavada_(psp, klic, popis, kdo) {
+  const { doklad, polozka } = prijemPolozka_(psp, klic);
+
+  const psk = polozka.stroj ? dohledejPsk_(polozka.stroj, polozka.nazev) : '';
+  const text = String(popis || '').trim();
+
+  zasobaPrijem_({
+    klic: polozka.klic,
+    stroj: polozka.stroj,
+    psk: psk,
+    nazev: polozka.nazev,
+    sklad: kdo.sklad,
+    lokace: LOKACE_NEZASKLADNENO,
+    pp: polozka.pp,
+    doklad: doklad.psp,
+    poznamka: text ? 'poškozeno – ' + text : 'poškozeno',
+    stav: ZASOBA_POSKOZENO
+  });
+
+  const prijato = new Date();
+  zapisZavadu_(doklad, polozka, text, kdo, prijato);
+  const email = posliZavadu_(doklad, polozka, text, kdo, prijato);
+
+  log_('ZÁVADA', polozka.klic, 'OK',
+    doklad.psp + ', ' + kdo.sklad + ', nahlásil ' + kdo.jmeno +
+    (text ? ', ' + text : '') + ' | e-mail: ' + email);
+
+  return { psp: doklad.psp, klic: polozka.klic, stroj: polozka.stroj, email: email };
+}
+
+const ZAVADY_HLAVICKA = [
+  'Čas', 'Sklad', 'Doklad', 'Z (kód)', 'Z (místo)', 'Do (kód)',
+  'ID stroje', 'PP', 'Název položky', 'Popis závady', 'Nahlásil', 'E-mail'
+];
+
+function zapisZavadu_(doklad, polozka, popis, kdo, prijato) {
+  const list = list_(LIST_ZAVADY);
+  list.appendRow([
+    prijato, kdo.sklad, doklad.psp, doklad.zKod, doklad.zMisto, doklad.doKod,
+    polozka.stroj, polozka.pp, polozka.nazev, popis || '', kdo.jmeno, ''
+  ]);
+  return list.getLastRow();
+}
+
+/**
+ * E-mail o závadě.
+ *
+ * Adresa je ve vlastnosti skriptu `EMAIL_ZAVADY` (klidně víc adres oddělených
+ * čárkou); není-li nastavená, použije se `EMAIL_PSP`. Do veřejného repozitáře
+ * osobní adresy nepatří. Bez obou se jen zapíše do logu.
+ */
+function posliZavadu_(doklad, polozka, popis, kdo, prijato) {
+  const komu = vlastnost_('EMAIL_ZAVADY') || vlastnost_('EMAIL_PSP');
+  const list = list_(LIST_ZAVADY);
+  const radek = list.getLastRow();
+
+  if (!komu) {
+    list.getRange(radek, ZAVADY_HLAVICKA.indexOf('E-mail') + 1)
+      .setValue('nenastavena adresa');
+    return 'PŘESKOČENO – není nastavená vlastnost EMAIL_ZAVADY';
+  }
+
+  const predmet = 'Rotace: poškozený stroj na ' + kdo.sklad +
+    ' – ' + (polozka.stroj || polozka.nazev) + ', doklad ' + doklad.psp;
+
+  const telo = [
+    'Na centrální sklad přijel poškozený stroj. Uskladnit ho nelze,',
+    'k výdeji se nenabídne. V evidenci je vedený jako poškozený.',
+    '',
+    'Sklad:            ' + kdo.sklad,
+    'Doklad:           ' + doklad.psp,
+    'Odkud jede:       ' + (doklad.zKod || '—') + (doklad.zMisto ? ' · ' + doklad.zMisto : ''),
+    'Kam měl jet:      ' + (doklad.doKod || '—') + (doklad.doMisto ? ' · ' + doklad.doMisto : ''),
+    'ID stroje:        ' + (polozka.stroj || '— (příslušenství)'),
+    'Položka:          ' + (polozka.nazev || polozka.pp || '—'),
+    'Kód položky:      ' + (polozka.pp || '—'),
+    'Přijato na CS:    ' + formatDatumCas_(prijato),
+    'Nahlásil:         ' + kdo.jmeno,
+    '',
+    'Popis závady:     ' + (popis || 'neuveden'),
+    '',
+    'Všechny závady jsou v tabulce v listu ' + LIST_ZAVADY + '.'
+  ].join('\n');
+
+  try {
+    MailApp.sendEmail({ to: komu, subject: predmet, body: telo });
+    list.getRange(radek, ZAVADY_HLAVICKA.indexOf('E-mail') + 1).setValue(komu);
+    return komu;
+  } catch (err) {
+    list.getRange(radek, ZAVADY_HLAVICKA.indexOf('E-mail') + 1)
+      .setValue('CHYBA: ' + err.message);
+    return 'CHYBA: ' + err.message;
+  }
 }

@@ -31,6 +31,7 @@ const BLOK_KONEC = '### KONEC';
 
 const LIST_ROTACE = 'ROTACE';
 const LIST_ZASOBA = 'ZASOBA_CS';
+const LIST_ZAVADY = 'ZAVADY';
 const LIST_LOG = 'ROTACE_LOG';
 const LIST_CONTROL = 'ROTACE_CONTROL';
 

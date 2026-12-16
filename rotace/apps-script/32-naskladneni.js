@@ -104,7 +104,8 @@ function naskladniZPohybu() {
     const lokace = s.lokace >= 0 ? radek[s.lokace] : '';
     const psk = dohledejPsk_(stroj, nazev);
 
-    zasobaPrijem_(stroj, psk, nazev, kam, lokace);
+    zasobaPrijem_({ stroj: stroj, psk: psk, nazev: nazev, sklad: kam,
+                    lokace: lokace || LOKACE_NEZASKLADNENO });
     naskladneno++;
 
     if (!psk) {

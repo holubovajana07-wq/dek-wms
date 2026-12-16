@@ -13,7 +13,7 @@ function doGet(e) {
       // Verzi zvyšovat při každé změně backendu – podle ní se pozná,
       // jestli je nasazená aktuální verze, nebo běží stará.
       case 'ping':
-        return json_({ ok: true, verze: '3.0', cas: new Date() });
+        return json_({ ok: true, verze: '3.1', cas: new Date() });
       case 'sklady':
         return json_({ ok: true, sklady: Object.keys(SKLADY).map(k => ({ kod: k, nazev: SKLADY[k] })) });
       case 'uzivatele':
@@ -32,7 +32,10 @@ function doGet(e) {
       case 'vydej': return json_(apiVydej_(p.id, p.stroj, kdo));
       case 'nesplneno': return json_(apiNesplneno_(p.id, p.duvod, kdo));
       case 'doklad': return json_(apiDoklad_(p.kod, kdo));
-      case 'prijem': return json_(apiPrijem_(p.psp, p.stroj, p.lokace, kdo));
+      case 'prijem': return json_(apiPrijem_(p.psp, p.klic, kdo));
+      case 'zavada': return json_(apiZavada_(p.psp, p.klic, p.popis, kdo));
+      case 'kZaskladneni': return json_(apiKZaskladneni_(kdo));
+      case 'zaskladni': return json_(apiZaskladni_(p.klic, p.lokace, kdo));
       default: return json_({ ok: false, chyba: 'Neznámá akce: ' + (p.action || '') });
     }
   } catch (err) {
@@ -133,32 +136,80 @@ function apiDoklad_(kod, kdo) {
       '" se v tabulce nenašel.');
   }
 
-  // Doklad, který nemíří na centrální sklad, se jen ohlásí – rozhodnutí,
-  // jestli ho přesto přijmout, nechává aplikace na skladníkovi.
-  doklad.naCS = KODY_SKLADU_CS.indexOf(doklad.doKod) !== -1;
+  // Doklad na jiný centrální sklad se jen ohlásí – rozhodnutí, jestli ho
+  // přesto přijmout, nechává aplikace na skladníkovi. Doklad, co na CS vůbec
+  // nemíří, se přijmout nedá; `naCS` už ze 33-prijem.js přišlo.
   doklad.mujSklad = doklad.doKod === kdo.sklad;
 
   return { ok: true, doklad: doklad };
 }
 
-/** Příjem jednoho stroje do skladové zásoby. */
-function apiPrijem_(psp, stroj, lokace, kdo) {
-  if (!stroj) throw new Error('Chybí ID stroje.');
+/** Příjem jedné položky dokladu do skladové zásoby – bez lokace. */
+function apiPrijem_(psp, klic, kdo) {
+  if (!psp) throw new Error('Chybí doklad.');
+  if (!klic) throw new Error('Chybí položka.');
 
   const zamek = LockService.getScriptLock();
   if (!zamek.tryLock(15000)) throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
 
   try {
-    const vysledek = prijemZapis_(psp, stroj, lokace, kdo);
+    const vysledek = prijemZapis_(psp, klic, kdo);
     return {
       ok: true,
       psp: vysledek.psp,
+      klic: vysledek.klic,
       stroj: vysledek.stroj,
       nazev: vysledek.nazev,
-      lokace: vysledek.lokace,
       zbyva: vysledek.zbyva,
-      zprava: 'Přijato na ' + kdo.sklad +
-        (vysledek.lokace ? ', lokace ' + vysledek.lokace : '') + '.'
+      zprava: 'Přijato na ' + kdo.sklad + ', čeká na zaskladnění.'
+    };
+  } finally {
+    zamek.releaseLock();
+  }
+}
+
+/** Závada: poškozený kus se zapíše do evidence, nahlásí a k výdeji se nenabídne. */
+function apiZavada_(psp, klic, popis, kdo) {
+  if (!psp) throw new Error('Chybí doklad.');
+  if (!klic) throw new Error('Chybí položka.');
+
+  const zamek = LockService.getScriptLock();
+  if (!zamek.tryLock(15000)) throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
+
+  try {
+    const vysledek = prijemZavada_(psp, klic, popis, kdo);
+    return {
+      ok: true,
+      psp: vysledek.psp,
+      klic: vysledek.klic,
+      stroj: vysledek.stroj,
+      zprava: 'Závada nahlášená. Stroj je v evidenci jako poškozený, k výdeji se nenabídne.'
+    };
+  } finally {
+    zamek.releaseLock();
+  }
+}
+
+/** Co na mém skladu čeká na regál. */
+function apiKZaskladneni_(kdo) {
+  return { ok: true, doklady: zaskladneniSeznam_(kdo.sklad), kdo: kdo };
+}
+
+/** Naskenovaná lokace se zapíše k položce. */
+function apiZaskladni_(klic, lokace, kdo) {
+  if (!klic) throw new Error('Chybí položka.');
+
+  const zamek = LockService.getScriptLock();
+  if (!zamek.tryLock(15000)) throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
+
+  try {
+    const vysledek = zaskladniPolozku_(klic, lokace, kdo);
+    return {
+      ok: true,
+      klic: vysledek.klic,
+      stroj: vysledek.stroj,
+      lokace: vysledek.lokace,
+      zprava: 'Zaskladněno na ' + vysledek.lokace + '.'
     };
   } finally {
     zamek.releaseLock();

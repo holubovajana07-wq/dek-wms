@@ -57,6 +57,7 @@ Otevřít [projekt Rotace robot TEST](https://script.google.com/d/1CCD6VLK1s2B9E
 | `SHEET_ID` | `1odBO21c-eRu-vIk3epKPO4st3C7JgXovlfu7h_PV360` |
 | `RT_TOKEN` | **zkopírovat z projektu `Půjčovna_skript`** (Nastavení projektu → Vlastnosti skriptu) |
 | `EMAIL_PSP` | adresa, kam chodí upozornění „stroj naložen, vystavit PSP" (víc adres oddělit čárkou) |
+| `EMAIL_ZAVADY` | adresa, kam chodí hlášení poškozených strojů z příjmu. Když chybí, použije se `EMAIL_PSP` |
 
 > `ROTACE_TOKEN` se od verze 2.0 nepoužívá – nahradilo ho přihlašování skladníků.
 > Můžeš ho smazat. `ROTACE_SECRET` se vyrobí samo při prvním přihlášení.
@@ -193,33 +194,75 @@ Pět chybných PINů = pauza 5 minut.
 PIN se do čtečky nikdy neposílá – ověřuje se na serveru a zpátky jde jen
 podepsaný klíč, ve kterém je jméno, sklad a platnost.
 
-### Lišta: Příjem a Výdej
+### Lišta: Příjem, Zaskladnění, Výdej
 
-Dole je lišta se záložkami. **Příjem** plní skladovou zásobu, **Výdej** je
-prioritní nakládka. Na přihlašovací obrazovce lišta není.
+Dole je lišta se záložkami — pořadí je cesta stroje skladem. **Příjem** zapíše,
+že zboží dorazilo. **Zaskladnění** mu dá regál. **Výdej** je prioritní nakládka.
+Na přihlašovací obrazovce lišta není.
 
-**Příprava** zatím na liště není schválně — čeká se na rozhodnutí, co má
-znamenat (kontrola vráceného stroje × nachystání na odvoz). Až to bude jasné,
-přibude řádek v poli `ZALOZKY` v `index.html` a její obrazovka. Mrtvá záložka
-na čtečce nemá co dělat.
+**Příprava** zatím na liště není — čeká se, až bude popsané, co má dělat.
+Až to bude jasné, přibude řádek v poli `ZALOZKY` v `index.html` a její
+obrazovka. Mrtvá záložka na čtečce nemá co dělat.
 
 ### Příjem jde podle dokladu
 
 Skladník naskenuje **stroj nebo doklad**, aplikace z listu `DATA` vytáhne celé
-PSP se všemi položkami a on u každého stroje zadá **lokaci**. Stroj pak přibude
-do `ZASOBA_CS` pod sklad, na který je přihlášený.
+PSP se všemi položkami — **stroje i příslušenství** — a on je jednu po druhé
+přijme. Položka přibude do `ZASOBA_CS` pod sklad, na který je přihlášený,
+s lokací **`nezaskladněno`**.
 
 Proč podle dokladu a ne jen podle QR stroje: **v QR kódu je pouhé ID stroje.**
 Na dokladu je k němu i název položky a kód `PP`, takže se zásoba plní kompletní
 a nic se nedopisuje ručně.
 
-> ⚠ **Zapisuje se jen do `ZASOBA_CS`.** Časy příjmu a výdeje v listu `DATA`
-> patří WMS — dva zapisovatelé nad jedním sloupcem = dvojí příjem. Na skladech,
-> kde WMS neběží, zůstanou ty sloupce prázdné; zásobě rotace to nevadí.
+> ⚠ **Do zásoby patří jen doklad s vykládkou na CS (`S09x`).** Stroj, co jede
+> z pobočky na pobočku přes CS, jen projíždí — ten se odbavuje ve WMS a příjem
+> ho odmítne. Je to jediné místo, kde se tohle rozhoduje (`miriNaCS_`).
 
-Doklad, který **nemíří na centrální sklad** nebo míří na **jiný sklad**, než
-na jaký je skladník přihlášený, se nezakáže — jen se nahoře objeví žlutý pruh.
-Stroj se přijme na sklad z přihlášení.
+> ⚠ **Zapisuje se jen do `ZASOBA_CS` a `ZAVADY`.** Časy příjmu a výdeje v listu
+> `DATA` patří WMS — dva zapisovatelé nad jedním sloupcem = dvojí příjem.
+> Na skladech, kde WMS neběží, zůstanou ty sloupce prázdné; zásobě to nevadí.
+
+Doklad na **jiný centrální sklad**, než na jaký je skladník přihlášený, se
+nezakáže — jen se nahoře objeví žlutý pruh a zboží se přijme na sklad
+z přihlášení.
+
+### Závada: stroj přijel poškozený
+
+U každé nepřijaté položky je vedle tlačítka **Přijmout** i **Závada**.
+Po klepnutí se dá napsat, co je rozbité (nepovinně), a nahlásit.
+
+Pak se stane trojí:
+
+1. položka se zapíše do `ZASOBA_CS` ve stavu **`poškozeno`** s poznámkou —
+   **k výdeji se nikdy nenabídne**, ale v evidenci je;
+2. přibude řádek do listu **`ZAVADY`** — čas, sklad, doklad, odkud jede,
+   ID stroje, položka, popis závady, kdo hlásil;
+3. odejde **e-mail** na adresu z vlastnosti skriptu `EMAIL_ZAVADY`
+   (není-li, použije se `EMAIL_PSP`; bez obou se jen zapíše do logu).
+
+### Zaskladnění: doplnit regál
+
+Záložka **Zaskladnění** ukazuje doklady, u kterých něco leží s lokací
+`nezaskladněno`, a jen pro vlastní sklad. Po klepnutí na doklad se vypíšou
+všechny jeho položky včetně příslušenství. U každé se naskenuje **štítek
+regálu** a tím se v `ZASOBA_CS` doplní lokace.
+
+Kód se porovnává proti **seznamu 208 lokací** (`H1-I-06-00` až `H1-I-31-06`
+a `V1-H-01` až `V1-I-13`) — stejnému, jaký se tiskne v `lokace.html`. Neplatný
+kód projít nemůže. Když je štítek odřený, je vedle skenu tlačítko **Vybrat
+ze seznamu**.
+
+Proč dva kroky a ne jeden: při příjmu stojí skladník u auta a potřebuje hlavně
+odbavit doklad. Regály obchází až potom, s vozíkem. Jeden krok by ho nutil
+rozhodnout o místě dřív, než ví, kam se co vejde.
+
+### Příslušenství v zásobě
+
+Příslušenství **nemá ID stroje**, a přesto se zaskladňuje. Identitu řádku proto
+drží sloupec **`Klíč`**: u stroje je to jeho ID, u příslušenství
+`<PSP>#<pořadí na dokladu>`. Výdej pracuje dál jen se stroji, takže se ho to
+netýká — a náhradní kus se nabízí jen z řádků, které ID stroje mají.
 
 #### PSK × PP — dvojí číslování téže položky
 

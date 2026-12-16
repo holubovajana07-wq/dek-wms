@@ -1,39 +1,69 @@
 // ============================================================
-// Skladová zásoba strojů na CS.
+// Skladová zásoba na CS.
 // Dnes ji nikdo jiný nevede, takže ji drží tenhle list. Přírůstek při příjmu,
 // úbytek při výdeji. Pro zkoušku se naplní vymyšlenými stroji – viz 50-setup.js.
 // ============================================================
-
+//
+// Do zásoby patří JEN to, co na CS zůstává – doklad s vykládkou S09x.
+// Stroj, co jede z pobočky na pobočku přes CS, se tu neobjeví: ten jen projíždí
+// a odbavuje ho WMS.
+//
 // PP = kód položky z listu DATA (`PP00098`). Je to půjčovní číselník, ale
 // JINÉ číslování než PSK z požadavku: `PP00098` a `PSK0089` je tentýž typ
 // stroje. Dokud od půjčovny nemáme převodník, drží se oba kódy vedle sebe –
 // PSK přijde v požadavku, PP se načte při příjmu z dokladu.
-const ZS = { STROJ: 1, PSK: 2, NAZEV: 3, SKLAD: 4, LOKACE: 5, STAV: 6, POHYB: 7, PP: 8 };
-const ZS_POCET = 8;
+//
+// KLÍČ je identita řádku. U stroje je to jeho ID. Příslušenství ID stroje nemá,
+// a přesto se zaskladňuje, takže dostane `<PSP>#<pořadí na dokladu>`.
+// Výdej pracuje dál jen se stroji, takže se ho to netýká.
+
+const ZS = {
+  STROJ: 1, PSK: 2, NAZEV: 3, SKLAD: 4, LOKACE: 5, STAV: 6, POHYB: 7,
+  PP: 8, DOKLAD: 9, POZNAMKA: 10, KLIC: 11
+};
+const ZS_POCET = 11;
 
 const ZASOBA_NA_SKLADE = 'na skladě';
 const ZASOBA_VYDANO = 'vydáno';
+// Stroj s vadou v evidenci zůstává, ale k výdeji se nikdy nenabídne.
+const ZASOBA_POSKOZENO = 'poškozeno';
+// Přijato, ale ještě neleží na regálu. Lokaci doplní krok Zaskladnění.
+const LOKACE_NEZASKLADNENO = 'nezaskladněno';
 
 function zasobaVse_() {
   const list = list_(LIST_ZASOBA);
   const posledni = list.getLastRow();
   if (posledni < 2) return [];
 
-  return list.getRange(2, 1, posledni - 1, ZS_POCET).getValues().map((radek, i) => ({
-    radek: i + 2,
-    stroj: String(radek[ZS.STROJ - 1]).toUpperCase().trim(),
-    psk: String(radek[ZS.PSK - 1]).toUpperCase().trim(),
-    nazev: radek[ZS.NAZEV - 1],
-    sklad: String(radek[ZS.SKLAD - 1]).toUpperCase().trim(),
-    lokace: radek[ZS.LOKACE - 1],
-    stav: radek[ZS.STAV - 1],
-    pp: String(radek[ZS.PP - 1] || '').toUpperCase().trim()
-  }));
+  return list.getRange(2, 1, posledni - 1, ZS_POCET).getValues().map((radek, i) => {
+    const stroj = String(radek[ZS.STROJ - 1] || '').toUpperCase().trim();
+    return {
+      radek: i + 2,
+      stroj: stroj,
+      psk: String(radek[ZS.PSK - 1] || '').toUpperCase().trim(),
+      nazev: radek[ZS.NAZEV - 1],
+      sklad: String(radek[ZS.SKLAD - 1] || '').toUpperCase().trim(),
+      lokace: String(radek[ZS.LOKACE - 1] || '').trim(),
+      stav: radek[ZS.STAV - 1],
+      pp: String(radek[ZS.PP - 1] || '').toUpperCase().trim(),
+      doklad: String(radek[ZS.DOKLAD - 1] || '').toUpperCase().trim(),
+      poznamka: String(radek[ZS.POZNAMKA - 1] || '').trim(),
+      // Řádky zapsané před zavedením klíče ho nemají – u stroje je to jeho ID.
+      klic: String(radek[ZS.KLIC - 1] || stroj).toUpperCase().trim()
+    };
+  });
 }
 
 function zasobaNajdiStroj_(idStroje) {
   const hledany = String(idStroje).toUpperCase().trim();
+  if (!hledany) return null;
   return zasobaVse_().filter(s => s.stroj === hledany)[0] || null;
+}
+
+function zasobaNajdiKlic_(klic) {
+  const hledany = String(klic).toUpperCase().trim();
+  if (!hledany) return null;
+  return zasobaVse_().filter(s => s.klic === hledany)[0] || null;
 }
 
 /**
@@ -43,6 +73,9 @@ function zasobaNajdiStroj_(idStroje) {
  * proti obojímu, protože stroj přijatý přes doklad má vyplněné PP a stroj
  * z požadavku PSK. Dokud od půjčovny nemáme převodník, je tohle jediný způsob,
  * jak se oba světy potkají.
+ *
+ * Nabízí se jen skutečné stroje ve stavu „na skladě" – příslušenství nemá ID
+ * stroje a poškozený kus má vlastní stav, takže obojí vypadne samo.
  */
 function zasobaSkupina_(skupina, sklad) {
   const hledana = String(skupina).toUpperCase().trim();
@@ -50,6 +83,7 @@ function zasobaSkupina_(skupina, sklad) {
   if (!hledana) return [];
 
   return zasobaVse_().filter(s =>
+    s.stroj &&
     (s.psk === hledana || s.pp === hledana) &&
     s.sklad === kdeSklad && s.stav === ZASOBA_NA_SKLADE
   );
@@ -63,32 +97,75 @@ function zasobaOznacVydano_(radek) {
 }
 
 /**
- * Příjem stroje na CS – přibude do zásoby, nebo se vrátí ten, co odjel.
- * `pp` je nepovinné: z dokladu přijde, z listu POHYBY ne. Už zapsané PP
- * se prázdnou hodnotou nepřemazává.
+ * Příjem na CS – přibude řádek do zásoby, nebo se vrátí ten, co odjel.
+ *
+ * Parametry jedním objektem, protože jich je hodně a pořadí by se pletlo:
+ *   { klic, stroj, psk, nazev, sklad, lokace, pp, doklad, poznamka, stav }
+ *
+ * `pp` a `psk` se prázdnou hodnotou nikdy nepřemazávají – z dokladu přijde PP,
+ * z požadavku PSK a každá cesta zná jen svoji půlku.
  */
-function zasobaPrijem_(idStroje, psk, nazev, sklad, lokace, pp) {
+function zasobaPrijem_(udaje) {
   const list = list_(LIST_ZASOBA);
-  const existujici = zasobaNajdiStroj_(idStroje);
-  const kodPp = String(pp || '').toUpperCase().trim();
+
+  const stroj = String(udaje.stroj || '').toUpperCase().trim();
+  const klic = String(udaje.klic || stroj).toUpperCase().trim();
+  if (!klic) throw new Error('Příjem bez klíče – chybí ID stroje i doklad.');
+
+  const kodPp = String(udaje.pp || '').toUpperCase().trim();
+  const psk = String(udaje.psk || '').toUpperCase().trim();
+  const stav = udaje.stav || ZASOBA_NA_SKLADE;
+  const lokace = udaje.lokace || LOKACE_NEZASKLADNENO;
+  const existujici = zasobaNajdiKlic_(klic);
 
   if (existujici) {
-    list.getRange(existujici.radek, ZS.SKLAD).setValue(String(sklad).toUpperCase());
-    list.getRange(existujici.radek, ZS.LOKACE).setValue(lokace || '');
-    list.getRange(existujici.radek, ZS.STAV).setValue(ZASOBA_NA_SKLADE);
+    list.getRange(existujici.radek, ZS.SKLAD).setValue(String(udaje.sklad).toUpperCase());
+    list.getRange(existujici.radek, ZS.LOKACE).setValue(lokace);
+    list.getRange(existujici.radek, ZS.STAV).setValue(stav);
     list.getRange(existujici.radek, ZS.POHYB).setValue(new Date());
+    list.getRange(existujici.radek, ZS.KLIC).setValue(klic);
     if (kodPp) list.getRange(existujici.radek, ZS.PP).setValue(kodPp);
-    // Skupina se doplní, až když ji známe – prázdnou se nikdy nemaže.
-    if (psk && !existujici.psk) {
-      list.getRange(existujici.radek, ZS.PSK).setValue(String(psk).toUpperCase());
-    }
-    list.getRange(existujici.radek, 1, 1, ZS_POCET).setBackground(null);
+    if (psk && !existujici.psk) list.getRange(existujici.radek, ZS.PSK).setValue(psk);
+    if (udaje.doklad) list.getRange(existujici.radek, ZS.DOKLAD).setValue(udaje.doklad);
+    list.getRange(existujici.radek, ZS.POZNAMKA).setValue(udaje.poznamka || '');
+    obarviZasobu_(list, existujici.radek, stav);
     return existujici.radek;
   }
 
   list.appendRow([
-    String(idStroje).toUpperCase(), String(psk || '').toUpperCase(), nazev || '',
-    String(sklad).toUpperCase(), lokace || '', ZASOBA_NA_SKLADE, new Date(), kodPp
+    stroj, psk, udaje.nazev || '', String(udaje.sklad).toUpperCase(),
+    lokace, stav, new Date(), kodPp, udaje.doklad || '', udaje.poznamka || '', klic
   ]);
-  return list.getLastRow();
+
+  const radek = list.getLastRow();
+  obarviZasobu_(list, radek, stav);
+  return radek;
+}
+
+/** Zaskladnění: doplní lokaci k už přijatému řádku. */
+function zasobaZaskladni_(klic, lokace, sklad) {
+  const polozka = zasobaNajdiKlic_(klic);
+  if (!polozka) throw new Error('Položka ' + klic + ' v zásobě není.');
+  if (polozka.sklad !== String(sklad).toUpperCase().trim()) {
+    throw new Error('Položka leží na ' + polozka.sklad + ', ne na ' + sklad + '.');
+  }
+
+  const list = list_(LIST_ZASOBA);
+  list.getRange(polozka.radek, ZS.LOKACE).setValue(String(lokace).toUpperCase().trim());
+  list.getRange(polozka.radek, ZS.POHYB).setValue(new Date());
+  obarviZasobu_(list, polozka.radek, polozka.stav);
+
+  return polozka;
+}
+
+/** Šedá = pryč, červená = vada, žlutá = čeká na zaskladnění, bílá = v pořádku. */
+function obarviZasobu_(list, radek, stav) {
+  const lokace = String(list.getRange(radek, ZS.LOKACE).getValue() || '').trim();
+
+  let barva = null;
+  if (stav === ZASOBA_VYDANO) barva = '#efefef';
+  else if (stav === ZASOBA_POSKOZENO) barva = '#f4cccc';
+  else if (lokace === LOKACE_NEZASKLADNENO) barva = '#fff2cc';
+
+  list.getRange(radek, 1, 1, ZS_POCET).setBackground(barva);
 }
