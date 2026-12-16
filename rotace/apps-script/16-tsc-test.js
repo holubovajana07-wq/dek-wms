@@ -286,7 +286,9 @@ function tscTest5Uklid() {
     radky.push('Rezervace:   ' + TEST_TSC_REZERVACE);
     radky.push('Před:        ' + (stara || '(prázdná)'));
 
-    if (stara === nova) {
+    // Porovnává se bez okrajových mezer – poznámky v TSC jich mají plno
+    // a nemá smysl kvůli jedné mezeře zapisovat do ostré rezervace.
+    if (stara.trim() === nova.trim()) {
       radky.push('');
       radky.push('✅ Náš segment tam není, uklízet není co.');
       return testTscVypis_(radky);
@@ -303,6 +305,52 @@ function tscTest5Uklid() {
     radky.push('Po:          ' + (nova || '(prázdná)'));
     radky.push('');
     radky.push('✅ Náš segment odebraný, zbytek poznámky zůstal.');
+
+  } catch (err) {
+    radky.push('❌ ' + err.message);
+  }
+
+  return testTscVypis_(radky);
+}
+
+// ------------------------------------------------------------
+// 6. Čím se dá zapsat – jen čte popis rozhraní
+// ------------------------------------------------------------
+// Když PATCH vrátí 404, je otázka, jestli je špatně adresa, nebo
+// sloveso. Popis rozhraní ($metadata) na to odpoví, aniž bychom
+// do ostré rezervace cokoli zkoušeli psát.
+
+function tscTest6Rozhrani() {
+  const radky = ['=== 6. CO ROZHRANÍ UMÍ ==='];
+
+  try {
+    const odpoved = UrlFetchApp.fetch(TSC_API_V1 + '/$metadata', {
+      method: 'get',
+      headers: { Authorization: 'Bearer ' + tscToken_() },
+      muteHttpExceptions: true
+    });
+
+    const kod = odpoved.getResponseCode();
+    const popis = odpoved.getContentText();
+    radky.push('$metadata → ' + kod + ', délka ' + popis.length);
+    if (kod !== 200) return testTscVypis_(radky);
+
+    // Jak se jmenuje množina rezervací – `Reservation`, nebo `Reservations`?
+    const mnoziny = popis.match(/EntitySet Name="[^"]*Reservation[^"]*"/g) || [];
+    radky.push('');
+    radky.push('Množiny s rezervacemi:');
+    mnoziny.forEach(m => radky.push('   ' + m));
+
+    // „Jen Note přes akci Patch" z dokumentace může znamenat
+    // pojmenovanou akci, ne HTTP sloveso.
+    const akce = (popis.match(/<(Action|Function)[^>]*Name="[^"]+"/g) || [])
+      .filter(a => /note|patch|update|reserv/i.test(a));
+    radky.push('');
+    radky.push(akce.length ? 'Akce, které by mohly psát poznámku:' : 'Žádné akce k poznámce.');
+    akce.slice(0, 20).forEach(a => radky.push('   ' + a));
+
+    radky.push('');
+    radky.push('Pošli mi tenhle výpis – podle něj se zápis narovná napoprvé.');
 
   } catch (err) {
     radky.push('❌ ' + err.message);

@@ -357,24 +357,46 @@ function dohlednejTsc() {
  * Note je ale jedno z mála polí, které PATCH pustí dovnitř.
  */
 function tscZapisPoznamku_(idRezervace, poznamka) {
-  const cesty = tscCestyRezervace_(idRezervace);
-  let posledni = '';
+  const varianty = tscCestyZapisu_(idRezervace);
+  const pokusy = [];
 
-  for (let i = 0; i < cesty.length; i++) {
-    const odpoved = UrlFetchApp.fetch(TSC_API_V1 + cesty[i], {
-      method: 'patch',
-      contentType: 'application/json',
-      headers: { Authorization: 'Bearer ' + tscToken_() },
-      payload: JSON.stringify({ Note: poznamka }),
-      muteHttpExceptions: true
-    });
-
-    const kod = odpoved.getResponseCode();
-    if (kod >= 200 && kod < 300) return;
-    posledni = 'TSC PATCH poznámky → ' + kod + ': ' + odpoved.getContentText().slice(0, 200);
+  for (let i = 0; i < varianty.length; i++) {
+    const kod = tscZkusZapis_(varianty[i], poznamka);
+    pokusy.push(varianty[i].popis + ' → ' + kod);
+    if (kod >= 200 && kod < 300) return;   // první, která projde, stačí
   }
 
-  throw new Error(posledni);
+  // Vypisují se všechny pokusy – u 404 je jinak nepoznat,
+  // jestli je špatně adresa, nebo sloveso.
+  throw new Error('Zápis poznámky neprošel: ' + pokusy.join(' | '));
+}
+
+/** Varianty, kterými se dá na tomhle OData zkusit zapsat poznámka. */
+function tscCestyZapisu_(id) {
+  const varianty = [];
+  tscCestyRezervace_(id).forEach(cesta => {
+    varianty.push({ popis: 'PATCH ' + cesta, cesta: cesta, metoda: 'patch' });
+    varianty.push({ popis: 'POST+override ' + cesta, cesta: cesta,
+      metoda: 'post', override: 'PATCH' });
+    varianty.push({ popis: 'PATCH ' + cesta.replace('/Reservation(', '/Reservations('),
+      cesta: cesta.replace('/Reservation(', '/Reservations('), metoda: 'patch' });
+  });
+  return varianty;
+}
+
+function tscZkusZapis_(pokus, poznamka) {
+  const hlavicky = { Authorization: 'Bearer ' + tscToken_() };
+  if (pokus.override) hlavicky['X-HTTP-Method-Override'] = pokus.override;
+
+  const odpoved = UrlFetchApp.fetch(TSC_API_V1 + pokus.cesta, {
+    method: pokus.metoda,
+    contentType: 'application/json',
+    headers: hlavicky,
+    payload: JSON.stringify({ Note: poznamka }),
+    muteHttpExceptions: true
+  });
+
+  return odpoved.getResponseCode();
 }
 
 /**
