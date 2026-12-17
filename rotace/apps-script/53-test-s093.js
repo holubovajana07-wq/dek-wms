@@ -90,6 +90,61 @@ function pripravTestS093() {
   return text;
 }
 
+/**
+ * Rozmístí VŠECHNY prostějovské stroje po regálech, aby se dalo
+ * testovat na kterémkoli z nich a nezasekl se na „nezaskladněno".
+ *
+ * Úžice (S096) se schválně NECHÁVAJÍ k zaskladnění – na nich se zkouší
+ * příjem a zaskladnění, takže musí zůstat ležet nezaskladněné.
+ *
+ * Lokace jsou vymyšlené (viz 36-zaskladneni.js). Rozdají se po pořadě,
+ * ať je zásoba rozprostřená a nestojí všechno v jednom regálu.
+ */
+function rozmistiS093() {
+  return sZamkem_(() => {
+    const list = list_(LIST_ZASOBA);
+    const posledni = list.getLastRow();
+    if (posledni < 2) return 'Zásoba je prázdná – spusť naplnZasobuZeSoupisu().';
+
+    const lokace = seznamLokaci_(TEST_SKLAD);
+    if (!lokace.length) return 'Pro ' + TEST_SKLAD + ' nejsou žádné lokace.';
+
+    const hodnoty = list.getRange(2, 1, posledni - 1, ZS_POCET).getValues();
+    let rozmisteno = 0, nechano = 0;
+
+    hodnoty.forEach((radek, index) => {
+      const sklad = String(radek[ZS.SKLAD - 1] || '').toUpperCase().trim();
+      if (sklad !== TEST_SKLAD) { nechano++; return; }
+
+      const kam = lokace[rozmisteno % lokace.length];
+      const cislo = index + 2;
+
+      list.getRange(cislo, ZS.LOKACE).setValue(kam);
+      list.getRange(cislo, ZS.STAV).setValue(ZASOBA_NA_SKLADE);
+      list.getRange(cislo, ZS.POZADAVEK).setValue('');
+      list.getRange(cislo, ZS.POHYB).setValue(new Date());
+      obarviZasobu_(list, cislo, ZASOBA_NA_SKLADE);
+
+      zapisPohyb_({
+        akce: 'ZASKLADNĚNÍ', sklad: sklad, klic: radek[ZS.KLIC - 1],
+        stroj: radek[ZS.STROJ - 1], nazev: radek[ZS.NAZEV - 1],
+        pp: radek[ZS.PP - 1], lokaceNa: kam, stav: ZASOBA_NA_SKLADE,
+        kdo: 'příprava testu', poznamka: 'hromadné rozmístění S093'
+      });
+
+      rozmisteno++;
+    });
+
+    const text = 'Rozmístěno na ' + TEST_SKLAD + ': ' + rozmisteno + ' kusů po ' +
+      lokace.length + ' lokacích.\n' +
+      'Ostatní sklady ponechány, jak byly: ' + nechano + ' řádků ' +
+      '(S096 zůstává k zaskladnění).';
+    log_('PŘÍPRAVA TESTU', TEST_SKLAD, 'OK', 'rozmístěno ' + rozmisteno);
+    Logger.log(text);
+    return text;
+  });
+}
+
 /** Doplní do listu LOKACE hrubé lokace daného skladu, pokud tam nejsou. */
 function pridejHrubeLokace_(list, sklad, kody) {
   const posledni = list.getLastRow();
