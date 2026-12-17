@@ -161,6 +161,46 @@ Výstupní režim se profilem **nerozbil** – sken dál chodí jako klávesnice
 přestože je v profilu zapsaná jen vlastnost `SCANNER_ENABLE`. Ostatní
 nastavení se tedy dědí, nevrací se na výchozí.
 
+## Když čtečka přestane skenovat (ověřeno 17. 12. 2026, DT66 01882533050227)
+
+Profil byl nahraný ráno, přesto čtečka odpoledne neskenovala. V logu:
+
+```
+BaseKeyMapManager: ---scan  keyCode:520        ← spoušť se mačká, systém ji vidí
+DWedgeScanService: locked triggering           ← ScanWedge ji odmítá, skener je zamčený
+```
+
+**Spoušť tedy funguje, zámek drží ScanWedge.** Chrome byl přitom v popředí
+(`DWedgeFATracker: com.android.chrome`), takže se profil měl nasadit a nenasadil.
+
+**Pomohlo znovu nahrát tentýž soubor** do autoimport složky. Hned po importu:
+
+```
+DWedgeScanService: scanner already open
+DWedgeKBP: Keystroke PluginEnabled 1           ← klávesnicový výstup je zapnutý
+```
+
+### Diagnostika přes USB
+
+```powershell
+# 1. vyčistit log, pak nechat skladníka zmáčknout spoušť
+.\adb.exe logcat -c
+.\adb.exe logcat -d | findstr "locked triggering DECODE_EVENT"
+```
+
+`locked triggering` = zámek · `SCANNER_DECODE_EVENT` = čte, jak má.
+
+Spoušť jde zmáčknout i na dálku, bez skladníka: `adb shell input keyevent 520`.
+Bez kódu před objektivem se nic nenačte, ale v logu je vidět, jestli se skener
+vůbec pokusil číst (`HWScanner: in decode while loop`), nebo zůstal zamčený.
+
+⚠ **Otevření nastavení ScanWedge zámek nespraví** – naopak, po odchodu z něj
+se profil nemusí vrátit. Na tomhle kusu zámek přetrval právě přes ně.
+
+**Co je tím pádem nedořešené:** proč profil nedrží sám od sebe. Dokud to
+nevíme, je pro sklad jediné jisté řešení nahrát soubor znovu přes kabel –
+což ve skladu nikdo dělat nebude. Hlídat při dalších výpadcích.
+
 ## Co ještě nevíme
 
 - **Export nefunguje tak, jak dokumentace píše.** Broadcasty
