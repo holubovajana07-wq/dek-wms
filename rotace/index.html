@@ -230,7 +230,16 @@ async function zavolej(akce, parametry){
   if(!odpoved.ok) throw new Error('Server vrátil ' + odpoved.status);
 
   const data = await odpoved.json();
-  if(data.ok === false) throw new Error(data.chyba || 'Neznámá chyba');
+  if(data.ok === false){
+    // Vypršelý klíč musí vrátit na přihlášení, ať se stiskne kdekoli.
+    // Dřív to řešila jen načítání seznamů – kdo chytil vypršení až při
+    // ukládání, zůstal koukat na „Nepřihlášeno." bez cesty dál.
+    if(/Nepřihlášeno|Přihlášení/i.test(data.chyba || '')){
+      odhlas();
+      throw new Error('Přihlášení vypršelo, přihlas se znovu.');
+    }
+    throw new Error(data.chyba || 'Neznámá chyba');
+  }
   return data;
 }
 

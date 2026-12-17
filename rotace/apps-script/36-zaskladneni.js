@@ -89,9 +89,26 @@ function seznamLokaci_(sklad) {
  * Sklad se předává proto, aby skladník v Prostějově nenaskenoval regál
  * z Úžic – obojí jsou platné kódy, ale ne na tomhle skladě.
  */
+// Sklady, jejichž seznam lokací si nevymýšlíme – tam se kontroluje přísně.
+// Prostějov v seznamu NENÍ: kódy výš jsou vymyšlené, takže by přísná
+// kontrola odmítla každý skutečný štítek v regálu. Dokud nepřijdou pravé
+// kódy, bere se tam cokoli, co vypadá jako kód regálu, a zapíše se to do
+// logu – tím se pravé kódy zároveň posbírají.
+const LOKACE_PRISNE = { S096: true, S095: true };
+const LOKACE_TVAR = /^[A-Z0-9][A-Z0-9-]{2,}$/;
+
 function overLokaci_(lokace, sklad) {
   const kod = String(lokace || '').toUpperCase().replace(/\s+/g, '').trim();
   if (!kod) throw new Error('Chybí lokace.');
+
+  const kodSkladu = String(sklad || '').toUpperCase();
+  if (!LOKACE_PRISNE[kodSkladu] && seznamLokaci_(sklad).indexOf(kod) === -1) {
+    if (!LOKACE_TVAR.test(kod)) {
+      throw new Error('„' + kod + '" nevypadá jako štítek regálu.');
+    }
+    log_('LOKACE', kodSkladu, 'NEZNÁMÁ', 'Přijat kód mimo seznam: ' + kod);
+    return kod;
+  }
 
   if (seznamLokaci_(sklad).indexOf(kod) === -1) {
     throw new Error('Lokace „' + kod + '" na skladu ' + (sklad || '—') +
