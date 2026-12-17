@@ -50,7 +50,7 @@ function doGet(e) {
       case 'lokace': return json_({ ok: true, lokace: lokaceProSklad_(kdo.sklad) });
       case 'kZaskladneni': return json_(apiKZaskladneni_(kdo));
       case 'priprava': return json_({ ok: true, polozky: pripravaSeznam_(kdo.sklad), kdo: kdo });
-      case 'vyskladni': return json_(apiVyskladni_(p.id, p.stroj, p.lokace, p.prichystano, kdo));
+      case 'vyskladni': return json_(apiVyskladni_(p.id, p.stroj, p.lokace, p.prichystano, kdo, p.sada));
       case 'vyskladniPrisl':
         return json_(apiVyskladniPrisl_(p.klic, p.lokace, p.prichystano, kdo));
       case 'zaskladni': return json_(apiZaskladni_(p.klic, p.lokace, kdo));
@@ -281,12 +281,12 @@ function apiVratDoSkladu_(id, duvod, kdo) {
 }
 
 /** Vychystání stroje k rampě – dvojí sken a výběr, kam se přichystal. */
-function apiVyskladni_(id, stroj, lokace, prichystano, kdo) {
+function apiVyskladni_(id, stroj, lokace, prichystano, kdo, sada) {
   const zamek = LockService.getScriptLock();
   if (!zamek.tryLock(15000)) throw new Error('Zkuste to prosím znovu, systém je zaneprázdněný.');
 
   try {
-    const vysledek = pripravaVyskladni_(id, stroj, lokace, prichystano, kdo);
+    const vysledek = pripravaVyskladni_(id, stroj, lokace, prichystano, kdo, sada);
     return {
       ok: true,
       id: vysledek.id,

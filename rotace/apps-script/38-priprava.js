@@ -78,7 +78,7 @@ function prislusenstviKeStroji_(vZasobe, zasoba, sklad) {
  * skupiny a ze stejného skladu. Co se opravdu vyskladnilo, se zapíše do
  * sloupce „ID stroje skutečné".
  */
-function pripravaVyskladni_(id, stroj, lokace, prichystano, kdo) {
+function pripravaVyskladni_(id, stroj, lokace, prichystano, kdo, sada) {
   if (!id) throw new Error('Chybí ID požadavku.');
   if (!stroj) throw new Error('Naskenuj stroj.');
   if (!lokace) throw new Error('Naskenuj lokaci, odkud stroj bereš.');
@@ -126,11 +126,17 @@ function pripravaVyskladni_(id, stroj, lokace, prichystano, kdo) {
   list.getRange(radek, SL.PRIPRAVENO).setValue(new Date());
   list.getRange(radek, SL.STAV).setValue(STAV_K_VYDEJI);
 
-  if (naskenovany !== pozadovany) {
+  // Co si skladník odklikl, že k tomu stroji vychystal. Patří to na řádek
+  // hned teď – u výdeje už si za dvě hodiny nikdo nevzpomene, co nabral.
+  const vychystano = String(sada || '').split('|').map(s => s.trim()).filter(s => s);
+  const dovetky = [];
+  if (naskenovany !== pozadovany) dovetky.push('Náhrada za ' + pozadovany);
+  if (vychystano.length) dovetky.push('Vychystáno: ' + vychystano.join(', '));
+
+  if (dovetky.length) {
     const poznamka = list.getRange(radek, SL.POZNAMKA);
     const stavajici = String(poznamka.getValue() || '');
-    poznamka.setValue(stavajici ? stavajici + ' | Náhrada za ' + pozadovany
-                                : 'Náhrada za ' + pozadovany);
+    poznamka.setValue([stavajici].concat(dovetky).filter(t => t).join(' | '));
   }
   obarviRadek_(list, radek);
 
@@ -144,7 +150,8 @@ function pripravaVyskladni_(id, stroj, lokace, prichystano, kdo) {
     nazev: vZasobe.nazev, pp: vZasobe.pp, doklad: vZasobe.doklad,
     lokaceZ: vZasobe.lokace, lokaceNa: kam, stav: ZASOBA_PRICHYSTANO, kdo: kdo.jmeno,
     poznamka: 'požadavek ' + id + ', na ' + list.getRange(radek, SL.POBOCKA).getValue() +
-      (naskenovany !== pozadovany ? ', náhrada za ' + pozadovany : '')
+      (naskenovany !== pozadovany ? ', náhrada za ' + pozadovany : '') +
+      (vychystano.length ? ', vychystáno: ' + vychystano.join(', ') : '')
   });
 
   log_('VYSKLADNĚNÍ', id, 'OK', naskenovany +

@@ -133,7 +133,7 @@
 // nasazuje se zvlášť, takže se o jedno společné místo dělit nemůžou.
 // V ozubeném kolečku se obě porovnají; stará čtečka proti novému robotovi
 // je zrada, kterou nikdo nepozná, dokud něco neselže.
-const VERZE = '3.8';
+const VERZE = '3.9';
 
 let stav = {
   url: (typeof ROTACE_URL !== 'undefined' && ROTACE_URL) ? ROTACE_URL : '',
@@ -1432,6 +1432,9 @@ async function obrazovkaVyskladneni(index, zDoteku){
       '<div class="popisek" style="margin-top:12px">2. naskenuj lokaci, odkud ho bereš</div>' +
       '<input id="poleLokace" autocomplete="off" placeholder="sken lokace">' +
       '<button id="tlacitkoVyskladni">Vyskladnit</button>' +
+      // Náhradní kus musí jít vybrat UŽ TADY. Backend ho bere (stejná
+      // skupina, stejný sklad), jen se dosud nedal v přípravě nabídnout.
+      '<button class="vedlejsi" id="tlacitkoJinyKus">Vychystat jiný kus skupiny</button>' +
       '<button class="vedlejsi" onclick="vykresliPripravu()">Zpět</button>' +
     '</div>';
 
@@ -1441,15 +1444,17 @@ async function obrazovkaVyskladneni(index, zDoteku){
   }else if(sada.length){
     html += '<div class="karta">' +
             '<div class="oddelovac" style="margin-top:0">Co ke stroji patří — ' + sada.length +
-            '<br><span class="popisek">podle katalogu; příslušenství jede vždy</span></div>' +
+            '<br><span class="popisek">odklikni, co jsi vychystal</span></div>' +
             sada.map(function(s){
-              return '<div class="sada-radek">' +
+              return '<label class="sada-radek">' +
+                '<input type="checkbox" class="sada-volba" data-nazev="'+h(s.nazev)+'"' +
+                  (s.vzdy ? ' checked' : '') + '>' +
                 '<span><strong>'+h(s.nazev)+'</strong>' +
                   (s.mnozstvi ? ' × '+h(s.mnozstvi) : '') +
                   '<br><span class="popisek">'+(s.vzdy ? 'JEDE VŽDY · ' : '')+h(s.typ)+
                     (s.pp ? ' · '+h(s.pp) : '') +
                   '</span></span>' +
-                '</div>';
+                '</label>';
             }).join('') +
             '</div>';
   }
@@ -1492,18 +1497,77 @@ async function obrazovkaVyskladneni(index, zDoteku){
       return;
     }
 
+    const vychystano = zaskrtnutaSada();
     obrazovkaPrichystano('Kam jsi stroj přichystal', function(kam){
       return zavolej('vyskladni', {
-        id: stav.pPolozka.id, stroj: stroj, lokace: lokace, prichystano: kam
+        id: stav.pPolozka.id, stroj: stroj, lokace: lokace,
+        prichystano: kam, sada: vychystano
       });
     });
   });
+
+  document.getElementById('tlacitkoJinyKus')
+    .addEventListener('click', ukazSkupinuPripravy);
 
   document.querySelectorAll('[data-prisl]').forEach(function(tlacitko){
     tlacitko.addEventListener('click', function(){
       obrazovkaLokacePrislusenstvi(tlacitko.getAttribute('data-prisl'));
     });
   });
+}
+
+/**
+ * Jiný kus ze skupiny – už při vychystávání, ne až u rampy.
+ * Lokace se schválně NEpředvyplňuje: sken regálu je potvrzení, že skladník
+ * stojí u toho správného kusu, a předvyplněním by se to potvrzení ztratilo.
+ */
+async function ukazSkupinuPripravy(){
+  const p = stav.pPolozka;
+  hlavicka('Jiný kus', stav.sklad);
+  document.getElementById('obsah').innerHTML = '<div class="prazdno">Načítám zásobu…</div>';
+
+  const zpet = '<button class="vedlejsi" id="zpetNaSken">Zpět na sken</button>';
+
+  try{
+    const data = await zavolej('skupina', { psk: p.psk, krome: p.stroj });
+    let html = '';
+
+    if(!(data.stroje || []).length){
+      html += pruh('chyba',
+        'Skladová zásoba tohoto stroje je vyčerpána – řeš ihned se specialistou ' +
+        'odbytu nebo logistikem.');
+    }else{
+      html += pruh('pozor', 'Vyber jiný kus ze skupiny ' + h(p.psk) +
+        '. Pobočce se změna oznámí.');
+      data.stroje.forEach(function(s){
+        html +=
+          '<div class="karta nahrada" data-stroj="'+h(s.stroj)+'">' +
+            '<div class="velke">'+h(s.stroj)+'</div>' +
+            '<div class="nazev">'+h(s.nazev)+'</div>' +
+            '<div class="radek"><span class="popisek">lokace</span><strong>'+
+              h(s.lokace || '—')+'</strong></div>' +
+          '</div>';
+      });
+    }
+    document.getElementById('obsah').innerHTML = html + zpet;
+
+    document.querySelectorAll('.karta.nahrada').forEach(function(karta){
+      karta.addEventListener('click', async function(){
+        const stroj = karta.getAttribute('data-stroj');
+        await obrazovkaVyskladneni(stav.priprava.indexOf(stav.pPolozka), true);
+        const pole = document.getElementById('poleSken');
+        if(pole){ pole.value = stroj; pole.focus(); }
+      });
+    });
+    document.getElementById('zpetNaSken').addEventListener('click', function(){
+      obrazovkaVyskladneni(stav.priprava.indexOf(stav.pPolozka), true);
+    });
+
+  }catch(err){
+    document.getElementById('obsah').innerHTML =
+      pruh('chyba', err.message) +
+      '<button class="vedlejsi" onclick="nactiPripravu()">Zpět</button>';
+  }
 }
 
 function obrazovkaLokacePrislusenstvi(klic){
