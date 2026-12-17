@@ -22,6 +22,9 @@ const TEST_LOKACE = 'P1-A-03';
 // takže se při zkoušce ukáže i zápis poznámky do TSC.
 const TEST_POBOCKA = 'P810';
 
+/** Kam má robot poslat odpověď na zkušební požadavek. */
+const TEST_ODPOVED = 'jana.prochazkova@dek-cz.com';
+
 /**
  * Postaví výchozí stav: stroj leží zaskladněný na konkrétní lokaci,
  * druhý kus je taky k dispozici jako možná náhrada.
@@ -143,6 +146,106 @@ function rozmistiS093() {
     Logger.log(text);
     return text;
   });
+}
+
+/**
+ * Připraví JEDEN konkrétní zkušební případ z Prostějova.
+ *
+ * Nevymýšlí si nic: vybere stroj, který na S093 opravdu leží na regále,
+ * a pobočku, na kterou ze S093 opravdu jede rezervace. Díky tomu projde
+ * i zápis poznámky do TSC – jinak by požadavek jen čekal na rezervaci.
+ *
+ * Vrátí hotový text požadavku k vložení do e-mailu na help.
+ */
+function pripravPripadS093() {
+  const zpravy = [];
+  const dnes = new Date();
+
+  // 1) stroj, který leží na regále a není zamluvený
+  const volne = zasobaVse_().filter(s =>
+    s.sklad === TEST_SKLAD && s.stroj && s.stav === ZASOBA_NA_SKLADE && !s.pozadavek);
+
+  if (!volne.length) {
+    return 'Na ' + TEST_SKLAD + ' není žádný volný zaskladněný stroj. ' +
+      'Spusť rozmistiS093().';
+  }
+
+  // Přednost má stroj, ke kterému je v katalogu sada – ať je co odklikávat.
+  const sSadou = volne.filter(s => sadyKeStroji_(s.psk, s.pp).length);
+  const vybrany = sSadou.length ? sSadou[0] : volne[0];
+  const sada = sadyKeStroji_(vybrany.psk, vybrany.pp);
+
+  // 2) pobočka, na kterou ze S093 dnes opravdu jede auto
+  let pobocka = '', rezervace = '';
+  try {
+    const mapaRamp = tscSkladRampy_();
+    const dneska = tscRezervaceDne_(dnes).filter(r =>
+      tscSkladRezervace_(r, mapaRamp) === TEST_SKLAD);
+
+    for (let i = 0; i < dneska.length && !pobocka; i += 15) {
+      const davka = dneska.slice(i, i + 15);
+      const filtr = davka.map(r => 'ReservationId eq ' + r.Id).join(' or ');
+      const dodavky = tscGet_('/ReservationDelivery?$filter=' +
+        encodeURIComponent(filtr)).value || [];
+
+      dodavky.forEach(d => {
+        if (pobocka) return;
+        const kody = String(d.OrderNumber || '').toUpperCase().split(/[^A-Z0-9]+/);
+        const kod = kody.filter(k => /^P\d{3}$/.test(k))[0];
+        if (!kod) return;
+        pobocka = kod;
+        const r = davka.filter(x => x.Id === d.ReservationId)[0];
+        rezervace = r ? (r.Id + ', ' + Utilities.formatDate(new Date(r.Start),
+          Session.getScriptTimeZone(), 'HH:mm')) : '';
+      });
+    }
+  } catch (err) {
+    zpravy.push('⚠ TSC se nepodařilo zeptat: ' + err.message);
+  }
+
+  if (!pobocka) {
+    pobocka = TEST_POBOCKA;
+    zpravy.push('⚠ Ze ' + TEST_SKLAD + ' dnes žádná rezervace nenalezena, ' +
+      'beru ' + pobocka + '. Poznámka do TSC zůstane na „čeká na rezervaci".');
+  } else {
+    zpravy.push('Pobočka ' + pobocka + ' – dnes na ni ze ' + TEST_SKLAD +
+      ' jede rezervace (' + rezervace + ').');
+  }
+
+  const id = 'EXR-26-T' + Utilities.formatDate(dnes, Session.getScriptTimeZone(), 'MMddHHmm');
+  const nakladka = Utilities.formatDate(dnes, Session.getScriptTimeZone(), 'yyyy-MM-dd') +
+    ' 13:00';
+
+  zpravy.push('');
+  zpravy.push('--- CO NASKENOVAT NA ČTEČCE ---');
+  zpravy.push('stroj:  ' + vybrany.stroj);
+  zpravy.push('lokace: ' + vybrany.lokace);
+  zpravy.push('sada:   ' + sada.length + ' položek (' +
+    sada.filter(s => s.vzdy).length + ' předzaškrtnutých)');
+  sada.forEach(s => zpravy.push('   ' + (s.vzdy ? '[x] ' : '[ ] ') +
+    s.nazev + (s.pp ? ' · ' + s.pp : '')));
+
+  zpravy.push('');
+  zpravy.push('--- PŘEDMĚT E-MAILU ---');
+  zpravy.push('ROTACE ' + id);
+  zpravy.push('');
+  zpravy.push('--- TĚLO E-MAILU (zkopíruj celé) ---');
+  zpravy.push('### POZADAVEK ROTACE');
+  zpravy.push('ID pozadavku: ' + id);
+  zpravy.push('Akce: NOVY');
+  zpravy.push('Sklad: ' + TEST_SKLAD);
+  zpravy.push('Pobocka: ' + pobocka);
+  zpravy.push('ID stroje: ' + vybrany.stroj);
+  zpravy.push('PSK: ' + (vybrany.psk || vybrany.pp));
+  zpravy.push('Nazev: ' + vybrany.nazev);
+  zpravy.push('Nakladka: ' + nakladka);
+  zpravy.push('Odpoved na: ' + TEST_ODPOVED);
+  zpravy.push('Rezim: TEST (jen pro zkušební testování)');
+
+  const text = zpravy.join('\n');
+  log_('PŘÍPRAVA PŘÍPADU', id, 'OK', vybrany.stroj + ' / ' + vybrany.lokace + ' → ' + pobocka);
+  Logger.log(text);
+  return text;
 }
 
 /** Doplní do listu LOKACE hrubé lokace daného skladu, pokud tam nejsou. */
